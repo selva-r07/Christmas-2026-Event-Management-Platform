@@ -114,6 +114,58 @@ export function AdminSettingsView() {
         </div>
       </section>
 
+      {/* Verification */}
+      <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#0A84FF]" />
+          <h2 className="text-[16px] font-semibold text-on-surface">Verify Admin Identity</h2>
+        </div>
+        <p className="text-[12.5px] text-text-secondary">
+          Admin access is checked against your verified Google identity, not a sign-in button or a
+          local flag. These are the two values the portal compares.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5">
+            <span className="block text-[11px] uppercase tracking-wide text-text-secondary">
+              Signed in with Google
+            </span>
+            <span className="block font-mono text-[12.5px] text-on-surface truncate">
+              {signedInEmail || '—'}
+            </span>
+          </div>
+          <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5">
+            <span className="block text-[11px] uppercase tracking-wide text-text-secondary">
+              Admin in security rules
+            </span>
+            <span className="block font-mono text-[12.5px] text-on-surface truncate">
+              {adminAccessLoading ? '…' : currentAdminEmail}
+            </span>
+          </div>
+        </div>
+        <div
+          className={`text-[12.5px] inline-flex items-center gap-1.5 ${
+            isCurrentAdmin ? 'text-success' : 'text-warning'
+          }`}
+        >
+          {isCurrentAdmin ? (
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>
+            {isCurrentAdmin
+              ? 'Verified: you are the single admin.'
+              : 'Not the current admin — this page is read-only.'}
+          </span>
+        </div>
+        <div className="text-[12px] text-text-secondary">
+          Pending invitation:{' '}
+          <span className="font-mono text-on-surface">
+            {pendingAdminInviteEmail || 'none'}
+          </span>
+        </div>
+      </section>
+
       {/* Transfer / invite */}
       <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">

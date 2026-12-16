@@ -437,6 +437,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           pendingInviteEmail === email &&
           email !== currentAdminEmail
         ) {
+          const previousAdminEmail = currentAdminEmail;
           try {
             await updateDoc(accessRef, {
               adminEmail: email,
@@ -447,6 +448,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             });
             currentAdminEmail = email;
             pendingInviteEmail = '';
+            await writeAuditLog(
+              'manage_admin',
+              '',
+              'Accepted admin invitation (single-seat transfer)',
+              `${email} replaced ${previousAdminEmail}`
+            );
           } catch (err) {
             console.warn('Unable to accept admin invitation:', err);
           }
@@ -609,7 +616,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         setAdminEmail(currentAdminEmail);
         setPendingAdminInviteEmail(pendingInvite);
         setAdminAccessLoading(false);
-        if (isAdminAccount && email && email !== currentAdminEmail) {
+        // A snapshot with the pre-acceptance state can arrive after this user
+        // has just claimed the seat. It still shows them as the pending invite,
+        // so never treat that stale snapshot as a transfer away from them.
+        if (
+          isAdminAccount &&
+          email &&
+          email !== currentAdminEmail &&
+          pendingInvite !== email
+        ) {
           setLoginError(
             'Admin access has been transferred to another Google account. This session is no longer an admin.'
           );
