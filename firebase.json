@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "hosting": {

@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "batches",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "staffEmails", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "adminSessionActive", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

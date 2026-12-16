@@ -400,8 +400,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const accessRef = doc(db, 'adminSettings', 'access');
         let currentAdminEmail = bootstrapAdminEmail;
         let pendingInviteEmail = '';
+        let adminAccessResolved = false;
         try {
           const accessSnap = await getDoc(accessRef);
+          adminAccessResolved = true;
           if (accessSnap.exists()) {
             const data = accessSnap.data() as {
               adminEmail?: unknown;
@@ -422,11 +424,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               adminEmail: email,
               pendingInviteEmail: '',
               pendingInviteInvitedByEmail: '',
+              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
               updatedByEmail: email,
               updatedAt: serverTimestamp(),
             });
           }
         } catch (err) {
+          adminAccessResolved = false;
           console.warn('Unable to read admin access document:', err);
         }
 
@@ -443,6 +447,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               adminEmail: email,
               pendingInviteEmail: '',
               pendingInviteInvitedByEmail: '',
+              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
               updatedByEmail: email,
               updatedAt: serverTimestamp(),
             });
@@ -465,9 +470,23 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         // Admin access is derived from the signed-in identity only: the account
         // matching the single admin email. The /admins document is an audit
         // record, never an authorization source.
-        const adminFlag = currentAdminEmail === email && !!email;
+        const adminFlag = adminAccessResolved && currentAdminEmail === email && !!email;
 
         if (adminFlag) {
+          try {
+            await updateDoc(accessRef, {
+              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+              updatedByEmail: email,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            console.warn('Unable to activate the admin session:', err);
+            setIsAdminAccount(false);
+            setStaffCandidateBatches([]);
+            setLoginError('Admin identity was verified, but the admin session could not be activated. Please retry.');
+            return;
+          }
+
           try {
             const adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
             if (!adminDocSnap.exists()) {
@@ -497,7 +516,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           // permitted while the single admin is signed in and active.
           try {
             const myBatchesSnap = await getDocs(
-              query(collection(db, 'batches'), limit(100))
+              query(collection(db, 'batches'), limit(200))
             );
             const inactiveBatches = myBatchesSnap.docs.filter(
               (d) => (d.data() as Batch).adminSessionActive !== true
@@ -534,6 +553,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               query(
                 collection(db, 'batches'),
                 where('staffEmails', 'array-contains', email),
+                where('adminSessionActive', '==', true),
                 limit(25)
               )
             );
@@ -563,7 +583,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             pendingInviteEmail && pendingInviteEmail === email
               ? `Signed in as ${email}. A pending admin invitation is on this address, but the transfer could not be completed. Try again.`
               : intent === 'admin'
-                ? `Signed in as ${email}. This account is not the portal admin. Only ${currentAdminEmail} can enter the admin space.`
+                ? adminAccessResolved
+                  ? `Signed in as ${email}. This account is not the portal admin. Only ${currentAdminEmail} can enter the admin space.`
+                  : `Signed in as ${email}. Admin access could not be verified. Check your connection or use the invited Google account.`
                 : `Signed in as ${email}. No batch staff profile matches this email address, or your Batch Administrator is not active.`
           );
           return;
@@ -592,6 +614,33 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
     return unsubscribe;
   }, [writeAuditLog]);
+
+  // Renew a short-lived admin-active lease while the current admin is signed in.
+  // If the tab/browser crashes, staff authorization naturally expires after 3m.
+  useEffect(() => {
+    if (!firebaseUser || !isAdminAccount || !roleChecked) return;
+    const email = (firebaseUser.email ?? '').trim().toLowerCase();
+    const renewLease = async () => {
+      try {
+        await updateDoc(doc(db, 'adminSettings', 'access'), {
+          adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+          updatedByEmail: email,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('Unable to renew admin session lease:', err);
+      }
+    };
+    const timer = window.setInterval(() => void renewLease(), 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void renewLease();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [firebaseUser, isAdminAccount, roleChecked]);
 
   // Keep the single-admin access document live. If admin access is transferred
   // to another Google account, the previous admin's open session is locked out
@@ -635,6 +684,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       (error) => {
         console.warn('Admin access subscription issue:', error);
         setAdminAccessLoading(false);
+        if (isAdminAccount && 'code' in error && error.code === 'permission-denied') {
+          setLoginError('Admin access has been transferred or revoked. This session is no longer an admin.');
+          setIsAdminAccount(false);
+          void signOut(auth);
+        }
       }
     );
     return unsub;
@@ -658,6 +712,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             adminEmail,
             pendingInviteEmail: '',
             pendingInviteInvitedByEmail: '',
+            adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
             updatedByEmail: actorEmail,
             updatedAt: serverTimestamp(),
           });
@@ -678,6 +733,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         showToast(`Admin invitation sent to ${email}`, 'success');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/access');
+        throw err;
       }
     },
     [adminEmail, showToast, writeAuditLog]
@@ -696,6 +752,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       showToast('Admin invitation cancelled', 'info');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/access');
+      throw err;
     }
   }, [showToast]);
 
@@ -724,10 +781,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     setBatchesLoading(true);
 
     const batchesQuery = isAdminAccount
-      ? query(collection(db, 'batches'), limit(100))
+      ? query(collection(db, 'batches'), limit(200))
       : query(
           collection(db, 'batches'),
           where('staffEmails', 'array-contains', email),
+          where('adminSessionActive', '==', true),
           limit(25)
         );
 
@@ -941,6 +999,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOutAccount = useCallback(async () => {
+    if (isAdminAccount) {
+      try {
+        await updateDoc(doc(db, 'adminSettings', 'access'), {
+          adminSessionExpiresAt: new Date(0),
+          updatedByEmail: firebaseUser?.email?.trim().toLowerCase() || '',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        // The lease will expire automatically if this best-effort revoke fails.
+        console.warn('Could not revoke admin session lease on sign-out:', err);
+      }
+    }
     try {
       if (isAdminAccount && batches.length > 0) {
         const wb = writeBatch(db);

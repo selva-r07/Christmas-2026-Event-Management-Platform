@@ -178,7 +178,9 @@ async function verifyFirebaseBearer(
     const uid = typeof payload.sub === 'string' ? payload.sub : '';
     const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
     const verified = payload.email_verified === true;
-    if (!uid || !email || !verified) return null;
+    const firebaseClaim = payload.firebase as { sign_in_provider?: unknown } | undefined;
+    const signedInWithGoogle = firebaseClaim?.sign_in_provider === 'google.com';
+    if (!uid || !email || !verified || !signedInWithGoogle) return null;
     return { uid, email, idToken };
   } catch {
     return null;
@@ -229,6 +231,10 @@ const upload = multer({
   limits: {
     fileSize: MAX_UPLOAD_BYTES,
     files: 1,
+    fields: 3,
+    fieldSize: 2048,
+    parts: 4,
+    headerPairs: 100,
   },
 });
 
@@ -250,6 +256,27 @@ export function createApp(): express.Express {
   });
 
   app.get('/api/storage/health', async (req, res) => {
+    const user = await verifyFirebaseBearer(req.headers.authorization);
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    // This diagnostic can issue a billable S3 request. Keep it restricted to
+    // the single current admin; the bootstrap email applies only before the
+    // access document has been created.
+    const accessRes = await fetchFirestoreDocWithToken('adminSettings/access', user.idToken);
+    const currentAdminEmail =
+      accessRes.status === 200 && accessRes.doc?.fields?.adminEmail?.stringValue
+        ? accessRes.doc.fields.adminEmail.stringValue.trim().toLowerCase()
+        : accessRes.status === 404
+          ? 'sylvesterjones557@gmail.com'
+          : '';
+    if (user.email !== currentAdminEmail) {
+      res.status(403).json({ error: 'Only the current portal admin can run this check.' });
+      return;
+    }
+
     const s3 = getS3Config();
     if (!s3) {
       res.json({ configured: false, accessible: false });
@@ -270,22 +297,27 @@ export function createApp(): express.Express {
       );
       res.json({ configured: true, accessible: true });
     } catch {
-      res.status(502).json({
-        configured: true,
-        accessible: false,
-      });
+      res.status(502).json({ configured: true, accessible: false });
     }
   });
 
-  app.post('/api/storage/upload', upload.single('file'), async (req, res) => {
-    try {
+  app.post(
+    '/api/storage/upload',
+    async (req, res, next) => {
       const user = await verifyFirebaseBearer(req.headers.authorization);
       if (!user) {
         res.status(401).json({ error: 'Valid Firebase Google authentication is required.' });
         return;
       }
-
-      const s3 = getS3Config();
+      // Authenticate before Multer buffers the multipart upload into memory.
+      res.locals.verifiedFirebaseUser = user;
+      next();
+    },
+    upload.single('file'),
+    async (req, res) => {
+      try {
+        const user = res.locals.verifiedFirebaseUser as VerifiedFirebaseUser;
+        const s3 = getS3Config();
       if (!s3) {
         res.status(503).json({
           error:
@@ -360,8 +392,10 @@ export function createApp(): express.Express {
         const currentAdminEmail =
           accessRes.status === 200 && accessRes.doc?.fields?.adminEmail?.stringValue
             ? accessRes.doc.fields.adminEmail.stringValue.trim().toLowerCase()
-            : 'sylvesterjones557@gmail.com';
-        if (user.email !== currentAdminEmail) {
+            : accessRes.status === 404
+              ? 'sylvesterjones557@gmail.com'
+              : '';
+        if (!currentAdminEmail || user.email !== currentAdminEmail) {
           res.status(403).json({
             error: 'Only the matching active student or the portal Admin can upload submission files.',
           });
@@ -512,9 +546,21 @@ export function createApp(): express.Express {
       res: express.Response,
       next: express.NextFunction
     ) => {
-      if (err && typeof err === 'object' && 'code' in err && err.code === 'LIMIT_FILE_SIZE') {
-        res.status(413).json({ error: `File exceeds the ${MAX_UPLOAD_MB} MB limit.` });
-        return;
+      if (err && typeof err === 'object' && 'code' in err) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({ error: `File exceeds the ${MAX_UPLOAD_MB} MB limit.` });
+          return;
+        }
+        if (
+          err.code === 'LIMIT_FIELD_COUNT' ||
+          err.code === 'LIMIT_FIELD_VALUE' ||
+          err.code === 'LIMIT_PART_COUNT' ||
+          err.code === 'LIMIT_FILE_COUNT' ||
+          err.code === 'LIMIT_UNEXPECTED_FILE'
+        ) {
+          res.status(400).json({ error: 'Invalid multipart upload form.' });
+          return;
+        }
       }
       next(err);
     }

@@ -74,7 +74,7 @@ There is **exactly ONE admin at a time**. Admin access is identity-based: the si
 
 The current admin can cancel a pending invitation from Admin Settings before it is accepted.
 
-**Staff sign-in** is separate from admin: staff can only sign in while the admin is active (`batches.adminSessionActive === true`, set on admin sign-in and cleared on admin sign-out or the "Pause Staff Login" toggle) and only for the staff profiles the admin assigned to that batch (`staffEmails`).
+**Staff sign-in** is separate from admin: staff can only sign in while assigned to that batch (`staffEmails`), the batch staff switch is enabled (`batches.adminSessionActive === true`), and the admin's short-lived session lease is current (`adminSettings/access.adminSessionExpiresAt`). The admin refreshes this 3-minute lease every 60 seconds while signed in; closing/crashing the admin client therefore stops staff authorization within 3 minutes. Explicit admin sign-out expires the lease immediately. The batch "Pause Staff Login" switch remains an additional per-batch control.
 
 To change the bootstrap admin (rare):
 1. Update `PRIMARY_ADMIN_EMAIL` in `src/data/defaults.ts` and `bootstrapAdminEmail()` in `firestore.rules`.

@@ -66,18 +66,18 @@ Severity: **H** = exploit path to harm, **M** = meaningful risk / cost, **L** = 
 
 | ID | Sev | Finding | Status |
 |---|---|---|---|
-| F1 | **H** | Student-controlled `uploadedFiles[].downloadUrl` was followed by the staff "Download" button for any `https://` value → a student could redirect every staff click to a phishing/malware domain. Rules only check `uploadedFiles[0] is map`. | **FIXED** — host allowlist in `storageClient.ts` (`firebasestorage.*`, `storage.googleapis.com`, `*.supabase.co`) |
+| F1 | **H** | Student-controlled `uploadedFiles[].downloadUrl` could redirect staff to attacker-controlled vendor-hosted content. | **FIXED** — the client never navigates to student-controlled URLs; downloads go through the authenticated storage-path API. Firestore rules also anchor file paths to the submission's batch/review/student prefix |
 | F2 | **M** | `auditLogs` `create` had **no `isAdmin()` check** — any verified Google account could forge audit entries (log integrity). | **FIXED** — `isAdmin()` added; rules deployed |
-| F3 | **L** | Non-bootstrap admins could not upload documents: `/api/storage/upload` fell back to the old `ownerAdminUid/Email` test. | **FIXED** — now also accepts `adminSettings/allowlist` membership |
+| F3 | **L** | Admin upload authorization could drift from the portal's role model. | **FIXED** — `/api/storage/upload` requires the exact current admin email in `adminSettings/access` (bootstrap fallback only on a genuine 404); Google provider is verified server-side |
 | F4 | **M** | No upload quota. A signed-in student can loop uploads; keys are `Date.now()_name` so objects are never overwritten → storage grows with every upload. | **ACCEPTED** — every file upload is hard-capped at **3 MB** (API multer limit + client clamp + review-builder clamp; env can only lower it). No cumulative quota by product decision. Residual risk: many small uploads, bounded only by the 3 MB × uploads ceiling — revisit with a per-student bucket counter if storage cost matters |
-| F5 | **M** | `GET /api/storage/health?verify=1` is unauthenticated and issues a real `ListObjectsV2` to S3 on every call. | **OPEN** — require auth or cache the result |
+| F5 | **M** | `GET /api/storage/health?verify=1` could issue a real `ListObjectsV2` to S3 without authorization. | **FIXED** — valid Google ID token + exact current-admin check required before the billable probe |
 | F6 | **M** | No CSP / no framing protection on the SPA (admin console could be clickjacked). | **PARTIAL** — `X-Frame-Options: SAMEORIGIN` added in `vercel.json`; full CSP still open |
-| F7 | **M** | `adminSettings/access` is readable by **any** verified Google user → discloses companion-admin emails (phishing target list). | **OPEN** — needed by the client before the role is known; restrict to an email domain or move behind a callable function |
+| F7 | **M** | Admin transfer metadata was readable to all verified users. | **FIXED** — access doc reads are limited to the current admin, pending invitee, or bootstrap admin when the doc does not exist; role resolution fails closed if the read is denied |
 | F8 | **M** | `xlsx@0.18.5` — prototype pollution + ReDoS, **no npm fix available**. Reached through admin CSV/XLSX import. | **OPEN** — use SheetJS ≥ 0.20.2 from `cdn.sheetjs.com`, or accept CSV only |
-| F9 | **L-M** | Marks are not validated server-side: rules bound `totalMarks` 0–1000 but never tie it to `criterionScores` / `maxMarks`. A staff account could POST `totalMarks: 1000`. | **OPEN** — add `totalMarks <= maxMarks` and `maxMarks == review.totalMaxMarks` in rules |
-| F10 | **L** | A student may put any `storagePath` in `uploadedFiles` (e.g. another student's path) → staff dossier shows a foreign file reference. Download itself still re-checks read access, so no cross-student disclosure. | **OPEN** — rules: every entry's `storagePath` must start with `batches/{batchId}/reviews/{reviewId}/{studentId}/` |
+| F9 | **L-M** | Staff could submit marks above the allowed review total. | **PARTIAL** — Firestore rules enforce `totalMarks <= maxMarks` and `maxMarks == review.totalMaxMarks`; criterion-by-criterion score values are not fully cross-validated against the rubric |
+| F10 | **L** | A student could put another student's object path in their `uploadedFiles` metadata. | **FIXED** — Firestore validates up to 10 file paths and anchors each to `batches/{batchId}/reviews/{reviewId}/{studentId}/` |
 | F11 | **L** | Firebase email enumeration: `accounts:signUp` returns `EMAIL_EXISTS` for the root admin. | **OPEN** — enable *Email enumeration protection* in Firebase Console → Authentication → Settings |
-| F12 | **L** | `reviews` `get` allows any verified Google user while `submissionLinkOpen == true`, exposing the rubric/`markingScheme` and allowing ID probing. | **OPEN** — require the review token or a batch-scoped check |
+| F12 | **L** | Review reads by ID were allowed to any verified Google user when a review was open/published. | **FIXED** — student review reads require the exact matching open review link token; admins/staff retain scoped access |
 | F13 | **L** | Live Supabase S3 keys sit in plaintext in `E:\LOYOLA-PEM\.env` (gitignored, never committed) with full bucket read/write. | **OPEN** — rotate after any screen-share/recording; scope the key to this bucket |
 
 ---
@@ -86,11 +86,12 @@ Severity: **H** = exploit path to harm, **M** = meaningful risk / cost, **L** = 
 
 - `isAdmin()` = verified Google identity equal to `adminSettings/access.adminEmail` (bootstrap fallback until that document exists). There is exactly one admin; `/admins/{uid}` is audit-only.
 - Admin transfer is single-seat: current admin stages an invite, invited Google account claims it on sign-in, previous admin is locked out. No test-mode backdoor exists.
-- ID tokens verified with Google JWKS, `issuer`, `audience`, `email_verified === true`; `sub`+`email` required.
+- ID tokens verified with Google JWKS, `issuer`, `audience`, `email_verified === true`, and Firebase `sign_in_provider == google.com`; `sub`+`email` required.
 - Uploads: extension allowlist + **magic-byte** check (PDF `%PDF-`, OOXML `PK`, OLE2 `D0CF11E0`), 3 MB cap, `ContentType`/`ContentDisposition` forced from the extension map, filename sanitised to `[A-Za-z0-9._-]`.
 - Downloads are proxied with `attachment` + `nosniff`; signed URLs expire in 120 s and are never persisted.
 - Storage path regex anchors batch/review/student IDs to `[A-Za-z0-9_-]{1,80}` and rejects `..`.
-- Students can only touch their own student/submission docs (`email == userEmail()`), only while the registration/review window is open, and only the `affectedKeys` whitelist.
+- Students can only touch their own active student/submission docs (`email == userEmail()`), only while the registration/review window is open, and only the `affectedKeys` whitelist.
+- Staff access also requires the current admin's short-lived Firestore session lease (3m TTL, renewed every 60s); a closed/crashed admin client cannot leave staff access enabled indefinitely.
 - Evaluations cannot be edited by staff after `status == 'Submitted'`; `facultyId`/`facultyEmail` are immutable.
 - React escaping everywhere; **no `dangerouslySetInnerHTML`**, no `innerHTML`, no `localStorage` token storage.
 - HSTS preload, `nosniff`, `x-powered-by` disabled, `Cache-Control: no-store` on `/api/*`.
@@ -99,11 +100,10 @@ Severity: **H** = exploit path to harm, **M** = meaningful risk / cost, **L** = 
 
 ## 5. Recommended next steps (priority order)
 
-1. **F4** upload quota + deterministic keys — the only finding with an ongoing cost impact.
-2. **F8** replace `xlsx` (a known-unfixable npm advisory).
-3. **F9/F10** two rules blocks: marks consistency, `storagePath` prefix.
-4. **F6** full CSP (`script-src 'self'`, `connect-src` limited to `*.googleapis.com`, `*.firebaseio.com`, `*.supabase.co`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`, `font-src https://fonts.gstatic.com`).
-5. **F5/F7/F11/F12/F13** small config changes in the Firebase/Google Cloud consoles.
+1. **F8** replace or safely isolate the vulnerable `xlsx@0.18.5` parser. No compatible, vulnerability-free npm replacement was confirmed; keep spreadsheet imports under review and use trusted files only.
+2. **F6** add a tested CSP (carefully allow Firebase, Google auth, Supabase, fonts, and required inline styles/scripts).
+3. **F9** validate each `criterionScores` value against its corresponding rubric criterion (total/max consistency is already enforced).
+4. **F11/F13** enable Firebase email-enumeration protection and rotate/scope Supabase S3 credentials as appropriate.
 
 ## 6. Re-run this audit
 
