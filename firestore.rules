@@ -61,14 +61,12 @@ service cloud.firestore {
       return isVerifiedGoogleUser() && (isRootAdminEmail() || isCompanionAdminEmail());
     }
 
-    function isBatchOwnerAdmin(batchId) {
-      let b = get(/databases/$(database)/documents/batches/$(batchId)).data;
+    // Any admin (root or companion) has owner-level control over every batch.
+    // Companion admins are resolved from adminSettings/allowlist, so ownership
+    // of individual batches is irrelevant to admin authorization.
+    function isBatchAdmin(batchId) {
       return isAdmin()
-        && exists(/databases/$(database)/documents/batches/$(batchId))
-        && (
-          b.ownerAdminUid == request.auth.uid
-          || b.ownerAdminEmail == userEmail()
-        );
+        && exists(/databases/$(database)/documents/batches/$(batchId));
     }
 
     function isActiveBatchStaff(batchId) {
@@ -390,28 +388,28 @@ service cloud.firestore {
         && incoming().ownerAdminUid == request.auth.uid
         && incoming().ownerAdminEmail == userEmail()
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(batchId) && isBatchOwnerAdmin(batchId) && isValidBatch(incoming())
+      allow update: if isValidId(batchId) && isBatchAdmin(batchId) && isValidBatch(incoming())
         && incoming().id == existing().id
         && incoming().ownerAdminUid == existing().ownerAdminUid
         && incoming().ownerAdminEmail == existing().ownerAdminEmail
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(batchId) && isBatchOwnerAdmin(batchId);
+      allow delete: if isValidId(batchId) && isBatchAdmin(batchId);
 
       // Per-Batch Staff Panel (max 7: f1..f7)
       match /staff/{staffId} {
         allow get: if isValidId(batchId) && isValidId(staffId) && (
-          isBatchOwnerAdmin(batchId)
+          isBatchAdmin(batchId)
           || (isActiveBatchStaff(batchId) && resource != null && existing().email == userEmail())
         );
-        allow list: if isBatchOwnerAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.email == userEmail());
+        allow list: if isBatchAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.email == userEmail());
         allow create: if isValidId(batchId) && isValidId(staffId)
           && staffId in ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
-          && isBatchOwnerAdmin(batchId) && isValidFacultyProfile(incoming())
+          && isBatchAdmin(batchId) && isValidFacultyProfile(incoming())
           && incoming().id == staffId && incoming().batchId == batchId
           && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(batchId) && isValidId(staffId) && isValidFacultyProfile(incoming()) && (
-          (isBatchOwnerAdmin(batchId)
+          (isBatchAdmin(batchId)
             && incoming().id == existing().id && incoming().batchId == existing().batchId
             && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time)
           || (isActiveBatchStaff(batchId)
@@ -420,22 +418,22 @@ service cloud.firestore {
             && incoming().uid == request.auth.uid
             && incoming().updatedAt == request.time)
         );
-        allow delete: if isValidId(batchId) && isValidId(staffId) && isBatchOwnerAdmin(batchId);
+        allow delete: if isValidId(batchId) && isValidId(staffId) && isBatchAdmin(batchId);
       }
 
       match /students/{studentId} {
         allow get: if isValidId(batchId) && isValidId(studentId) && (
-          isBatchOwnerAdmin(batchId)
+          isBatchAdmin(batchId)
           || isActiveBatchStaff(batchId)
           || (resource != null && isVerifiedGoogleUser() && existing().email == userEmail())
         );
-        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.email == userEmail());
+        allow list: if isBatchAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.email == userEmail());
         allow create: if isValidId(batchId) && isValidId(studentId)
-          && isBatchOwnerAdmin(batchId) && isValidStudent(incoming())
+          && isBatchAdmin(batchId) && isValidStudent(incoming())
           && incoming().id == studentId && incoming().batchId == batchId
           && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(batchId) && isValidId(studentId) && isValidStudent(incoming()) && (
-          (isBatchOwnerAdmin(batchId)
+          (isBatchAdmin(batchId)
             && incoming().id == existing().id && incoming().batchId == existing().batchId
             && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time)
           || (isVerifiedGoogleUser()
@@ -458,34 +456,34 @@ service cloud.firestore {
               'registrationStatus', 'registeredAt', 'updatedAt'
             ]))
         );
-        allow delete: if isValidId(batchId) && isValidId(studentId) && isBatchOwnerAdmin(batchId);
+        allow delete: if isValidId(batchId) && isValidId(studentId) && isBatchAdmin(batchId);
       }
 
       match /reviews/{reviewId} {
         allow get: if isValidId(batchId) && isValidId(reviewId) && (
-          isBatchOwnerAdmin(batchId)
+          isBatchAdmin(batchId)
           || isActiveBatchStaff(batchId)
           || (resource != null && isVerifiedGoogleUser() && (existing().submissionLinkOpen == true || existing().status == 'published'))
         );
-        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId);
+        allow list: if isBatchAdmin(batchId) || isActiveBatchStaff(batchId);
         allow create: if isValidId(batchId) && isValidId(reviewId)
-          && isBatchOwnerAdmin(batchId) && isValidReview(incoming())
+          && isBatchAdmin(batchId) && isValidReview(incoming())
           && incoming().id == reviewId && incoming().batchId == batchId
           && incoming().createdAt == request.time && incoming().updatedAt == request.time;
         allow update: if isValidId(batchId) && isValidId(reviewId)
-          && isBatchOwnerAdmin(batchId) && isValidReview(incoming())
+          && isBatchAdmin(batchId) && isValidReview(incoming())
           && incoming().id == existing().id && incoming().batchId == existing().batchId
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-        allow delete: if isValidId(batchId) && isValidId(reviewId) && isBatchOwnerAdmin(batchId);
+        allow delete: if isValidId(batchId) && isValidId(reviewId) && isBatchAdmin(batchId);
       }
 
       match /submissions/{submissionId} {
         allow get: if isValidId(batchId) && isValidId(submissionId) && (
-          isBatchOwnerAdmin(batchId)
+          isBatchAdmin(batchId)
           || isActiveBatchStaff(batchId)
           || (resource != null && isVerifiedGoogleUser() && existing().studentEmail == userEmail())
         );
-        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.studentEmail == userEmail());
+        allow list: if isBatchAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.studentEmail == userEmail());
         allow create: if isValidId(batchId) && isValidId(submissionId)
           && isValidReviewSubmission(incoming())
           && incoming().id == submissionId && incoming().batchId == batchId
@@ -493,7 +491,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId))
           && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId))
           && (
-            isBatchOwnerAdmin(batchId)
+            isBatchAdmin(batchId)
             || (isVerifiedGoogleUser()
               && incoming().studentEmail == userEmail()
               && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId)).data.submissionLinkOpen == true
@@ -510,21 +508,21 @@ service cloud.firestore {
           && incoming().studentName == existing().studentName && incoming().regNo == existing().regNo
           && incoming().submittedAt == existing().submittedAt && incoming().updatedAt == request.time
           && (
-            isBatchOwnerAdmin(batchId)
+            isBatchAdmin(batchId)
             || (isVerifiedGoogleUser()
               && existing().studentEmail == userEmail()
               && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(existing().reviewId)).data.submissionLinkOpen == true
               && incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'uploadedFiles', 'updatedAt']))
           );
-        allow delete: if isValidId(batchId) && isValidId(submissionId) && isBatchOwnerAdmin(batchId);
+        allow delete: if isValidId(batchId) && isValidId(submissionId) && isBatchAdmin(batchId);
       }
 
       match /evaluations/{evalId} {
         allow get: if isValidId(batchId) && isValidId(evalId) && (
-          isBatchOwnerAdmin(batchId)
+          isBatchAdmin(batchId)
           || (isActiveBatchStaff(batchId) && resource != null && existing().facultyEmail == userEmail())
         );
-        allow list: if isBatchOwnerAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.facultyEmail == userEmail());
+        allow list: if isBatchAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.facultyEmail == userEmail());
         allow create: if isValidId(batchId) && isValidId(evalId)
           && isValidFacultyEvaluation(incoming())
           && incoming().id == evalId && incoming().batchId == batchId
@@ -532,7 +530,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId))
           && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId))
           && (
-            isBatchOwnerAdmin(batchId)
+            isBatchAdmin(batchId)
             || (isBatchEvaluationOpen(batchId)
               && isBatchStaffSlot(batchId, incoming().facultyId)
               && incoming().facultyEmail == userEmail())
@@ -544,7 +542,7 @@ service cloud.firestore {
           && incoming().facultyId == existing().facultyId && incoming().facultyEmail == existing().facultyEmail
           && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
           && (
-            isBatchOwnerAdmin(batchId)
+            isBatchAdmin(batchId)
             || (isBatchEvaluationOpen(batchId)
               && isBatchStaffSlot(batchId, existing().facultyId)
               && existing().facultyEmail == userEmail()
@@ -554,7 +552,7 @@ service cloud.firestore {
                 'facultyName', 'updatedAt', 'submittedAt'
               ]))
           );
-        allow delete: if isValidId(batchId) && isValidId(evalId) && isBatchOwnerAdmin(batchId);
+        allow delete: if isValidId(batchId) && isValidId(evalId) && isBatchAdmin(batchId);
       }
     }
 

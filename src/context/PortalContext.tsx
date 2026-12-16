@@ -422,13 +422,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         setAdminEmailsLoading(false);
 
         const isCompanionAdmin = companions.includes(email);
-        // Admin access is allowlist-only (root + companions). The /admins
-        // document is kept as an audit record, NOT an authorization source.
+        // Admin access is allowlist-only (root + companions) and is derived from
+        // the signed-in identity, not from which sign-in button was pressed.
+        // The /admins document is an audit record, NOT an authorization source.
         const adminFlag =
-          intent !== 'faculty' &&
-          (isRootAdmin ||
-            isCompanionAdmin ||
-            (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE));
+          isRootAdmin ||
+          isCompanionAdmin ||
+          (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE);
 
         if (adminFlag) {
           try {
@@ -456,14 +456,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             });
           }
 
-          // Mark all batches owned by this admin as adminSessionActive: true
+          // Activate every batch for this admin session. Root and companion admins
+          // are equivalent, so staff access follows any admin being online.
           try {
             const myBatchesSnap = await getDocs(
-              query(
-                collection(db, 'batches'),
-                where('ownerAdminEmail', '==', email),
-                limit(50)
-              )
+              query(collection(db, 'batches'), limit(100))
             );
             const inactiveBatches = myBatchesSnap.docs.filter(
               (d) => (d.data() as Batch).adminSessionActive !== true
@@ -638,11 +635,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     setBatchesLoading(true);
 
     const batchesQuery = isAdminAccount
-      ? query(
-          collection(db, 'batches'),
-          where('ownerAdminEmail', '==', email),
-          limit(50)
-        )
+      ? query(collection(db, 'batches'), limit(100))
       : query(
           collection(db, 'batches'),
           where('staffEmails', 'array-contains', email),
@@ -674,7 +667,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
     if (isAdminAccount) {
       unsubLinks = onSnapshot(
-        query(collection(db, 'linkTokens'), where('createdByEmail', '==', email), limit(200)),
+        query(collection(db, 'linkTokens'), limit(200)),
         (snap) => {
           setLinkTokens(snap.docs.map((d) => d.data() as LinkToken));
         },
