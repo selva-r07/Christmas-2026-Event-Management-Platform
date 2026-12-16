@@ -37,6 +37,13 @@ import {
 } from '../firebase';
 import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
 import {
+  buildPriorEntries,
+  findPriorFile,
+  findPriorValue,
+  projectSnapshot,
+  reviewMeta,
+} from '../utils/carryForward';
+import {
   AllowedUploadFormat,
   LinkToken,
   Review,
@@ -68,6 +75,7 @@ type IntakePhase =
       student: Student;
       review: Review;
       priorSubmissions: ReviewSubmission[];
+      priorReviews: Review[];
       existingSubmission: ReviewSubmission | null;
     }
   | { kind: 'submitted'; title: string; subtitle: string; regNo: string; studentName: string };
@@ -96,6 +104,8 @@ export function TemporaryStudentIntakeView({
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFileMeta[]>([]);
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
+  // Per-field toggle: show the uploader even when an earlier review already supplied the file.
+  const [revealUpload, setRevealUpload] = useState<Record<string, boolean>>({});
 
   const resolveLinkSession = async () => {
     const cleanToken = token.trim();
@@ -203,6 +213,23 @@ export function TemporaryStudentIntakeView({
         allSubs.find((s) => s.reviewId === review.id) ?? null;
       const priorSubmissions = allSubs.filter((s) => s.reviewId !== review.id);
 
+      // Best-effort: read the earlier review documents so carried-forward values
+      // can be labelled with their review name. Closed reviews may be denied by
+      // the rules; the submission snapshot is used as a fallback in that case.
+      const priorReviews: Review[] = [];
+      await Promise.all(
+        Array.from(new Set(priorSubmissions.map((s) => s.reviewId))).map(async (rid) => {
+          try {
+            const revSnap = await getDoc(
+              doc(db, 'batches', linkDoc.batchId, 'reviews', rid)
+            );
+            if (revSnap.exists()) priorReviews.push(revSnap.data() as Review);
+          } catch {
+            /* ignore - labels fall back to the submission snapshot */
+          }
+        })
+      );
+
       setAnswers(existingSubmission?.answers ?? {});
       setUploadedFiles(existingSubmission?.uploadedFiles ?? []);
 
@@ -212,6 +239,7 @@ export function TemporaryStudentIntakeView({
         student,
         review,
         priorSubmissions,
+        priorReviews,
         existingSubmission,
       });
     } catch (err) {
@@ -375,7 +403,9 @@ export function TemporaryStudentIntakeView({
     for (const field of phase.review.formFields) {
       if (field.type === 'heading' || !field.required) continue;
       if (field.type === 'file') {
-        if (!uploadedFiles.some((f) => f.fieldId === field.id)) {
+        const uploadedNow = uploadedFiles.some((f) => f.fieldId === field.id);
+        const carriedFromEarlier = Boolean(findPriorFile(field, priorEntries)?.file);
+        if (!uploadedNow && !carriedFromEarlier) {
           setFormError(`Please upload the required document for "${field.label}".`);
           return;
         }
@@ -392,10 +422,19 @@ export function TemporaryStudentIntakeView({
     const submissionId = `${phase.review.id}_${phase.student.id}`;
     const docRef = doc(db, 'batches', phase.linkDoc.batchId, 'submissions', submissionId);
 
+    // Label snapshot so later reviews can match these answers by meaning even
+    // when the review builder used different field ids.
+    const answerLabels: Record<string, string> = {};
+    for (const field of phase.review.formFields) {
+      if (field.type === 'heading' || field.type === 'file') continue;
+      answerLabels[field.id] = field.label;
+    }
+
     try {
       if (phase.existingSubmission) {
         await updateDoc(docRef, {
           answers,
+          answerLabels,
           uploadedFiles,
           updatedAt: serverTimestamp(),
         });
@@ -409,6 +448,7 @@ export function TemporaryStudentIntakeView({
           studentName: phase.student.name,
           studentEmail: phase.student.email.trim().toLowerCase(),
           answers,
+          answerLabels,
           uploadedFiles,
           submittedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -455,6 +495,62 @@ export function TemporaryStudentIntakeView({
       };
     });
   }, [phase]);
+
+  // ---- Cross-review carry-forward ------------------------------------------
+  const priorMeta = useMemo(
+    () => reviewMeta(phase.kind === 'ready_review' ? phase.priorReviews : []),
+    [phase]
+  );
+
+  const priorEntries = useMemo(
+    () =>
+      phase.kind === 'ready_review'
+        ? buildPriorEntries(phase.priorSubmissions, priorMeta.titleById, priorMeta.orderById)
+        : [],
+    [phase, priorMeta]
+  );
+
+  const projectInfo = useMemo(
+    () =>
+      projectSnapshot(
+        priorEntries,
+        phase.kind === 'ready_review' ? phase.student : null
+      ),
+    [priorEntries, phase]
+  );
+
+  // Field id -> review title the value was carried from.
+  const prefillSources = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (phase.kind !== 'ready_review') return map;
+    for (const field of phase.review.formFields) {
+      if (field.type === 'heading' || field.type === 'file') continue;
+      const prior = findPriorValue(field, priorEntries);
+      if (prior?.value) map[field.id] = prior.reviewTitle;
+    }
+    return map;
+  }, [phase, priorEntries]);
+
+  // Prefill empty fields from earlier reviews without touching a saved draft.
+  useEffect(() => {
+    if (phase.kind !== 'ready_review') return;
+    if (phase.existingSubmission) return;
+    setAnswers((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const field of phase.review.formFields) {
+        if (field.type === 'heading' || field.type === 'file') continue;
+        const current = next[field.id];
+        if (current !== undefined && String(current).trim() !== '') continue;
+        const prior = findPriorValue(field, priorEntries);
+        if (prior?.value) {
+          next[field.id] = prior.value;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [phase, priorEntries]);
 
   return (
     <div
@@ -762,6 +858,38 @@ export function TemporaryStudentIntakeView({
                 </div>
               </div>
 
+              {/* Project identity carried from earlier reviews */}
+              {phase.priorSubmissions.length > 0 &&
+                (projectInfo.title || projectInfo.description) && (
+                  <div className="rounded-[16px] border border-[#0A84FF]/25 bg-[#0A84FF]/[0.06] p-4 sm:p-5 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                      <h2 className="text-[14px] font-semibold text-on-surface">
+                        Project Details
+                      </h2>
+                      {projectInfo.titleSource && (
+                        <span className="text-[11.5px] text-text-secondary">
+                          carried from {projectInfo.titleSource}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      <div>
+                        <span className="text-[11.5px] text-text-secondary">Project Title</span>
+                        <p className="text-[13.5px] text-on-surface">
+                          {projectInfo.title || '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-[11.5px] text-text-secondary">Description</span>
+                        <p className="text-[13.5px] text-on-surface whitespace-pre-wrap">
+                          {projectInfo.description || '—'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
               {/* Carried-Forward Previous Review Information (Read-Only) */}
               {carriedForwardValues.length > 0 && (
                 <div className="flex flex-col gap-3 rounded-[16px] bg-white/[0.03] border border-white/[0.08] p-4 sm:p-5">
@@ -828,6 +956,7 @@ export function TemporaryStudentIntakeView({
 
                   if (field.type === 'file') {
                     const uploaded = uploadedFiles.find((f) => f.fieldId === field.id);
+                    const priorFile = findPriorFile(field, priorEntries);
                     const pct = uploadProgress[field.id];
                     const formats = field.acceptedFormats?.length
                       ? field.acceptedFormats
@@ -879,6 +1008,47 @@ export function TemporaryStudentIntakeView({
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
+                        ) : priorFile && !revealUpload[field.id] ? (
+                          <div className="rounded-[12px] border border-success/30 bg-success/10 p-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+                              <div className="min-w-0">
+                                <span className="block text-[12.5px] font-medium text-success">
+                                  Submitted in {priorFile.reviewTitle}
+                                </span>
+                                <span className="block text-[12.5px] text-on-surface truncate">
+                                  {priorFile.file!.fileName}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 sm:ml-auto shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void downloadStoredDocument(priorFile.file!).catch((err) =>
+                                    setFormError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to download document.'
+                                    )
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 rounded-[8px] bg-white/[0.06] px-2.5 py-1.5 text-[12px] text-[#0A84FF] hover:bg-white/[0.1]"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>Download</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealUpload((prev) => ({ ...prev, [field.id]: true }))
+                                }
+                                className="rounded-[8px] px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-on-surface"
+                              >
+                                Replace
+                              </button>
+                            </div>
+                          </div>
                         ) : (
                           <label className="cursor-pointer rounded-[14px] border border-dashed border-white/[0.18] hover:border-[#0A84FF]/60 bg-black/30 p-5 flex flex-col items-center justify-center gap-2 text-center transition-colors">
                             <UploadCloud className="w-6 h-6 text-[#0A84FF]" />
@@ -919,6 +1089,12 @@ export function TemporaryStudentIntakeView({
                       </label>
                       {field.helperText && (
                         <p className="text-[12px] text-text-secondary">{field.helperText}</p>
+                      )}
+                      {prefillSources[field.id] && (
+                        <p className="text-[11.5px] text-[#0A84FF] inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          <span>Prefilled from {prefillSources[field.id]}</span>
+                        </p>
                       )}
 
                       {field.type === 'textarea' ? (

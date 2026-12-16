@@ -12,6 +12,7 @@ import {
 import { usePortal } from '../context/PortalContext';
 import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
+import { collectStudentDocuments, reviewMeta } from '../utils/carryForward';
 
 export function FacultyEvaluateView() {
   const {
@@ -73,6 +74,18 @@ export function FacultyEvaluateView() {
       ) ?? null
     );
   }, [selectedReview, selectedStudent, submissions]);
+
+  // Every document this student submitted, across every review of the batch.
+  const studentDocs = useMemo(() => {
+    if (!selectedStudent) return [];
+    const meta = reviewMeta(reviews);
+    return collectStudentDocuments(
+      submissions,
+      selectedStudent.id,
+      meta.titleById,
+      meta.orderById
+    );
+  }, [selectedStudent, submissions, reviews]);
 
   const existingEvaluation = useMemo(() => {
     if (!selectedReview || !selectedStudent || !matchedFaculty) return null;
@@ -457,6 +470,49 @@ export function FacultyEvaluateView() {
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Every document this student submitted, across all reviews */}
+              {studentDocs.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12.5px] font-medium text-text-secondary">
+                    All submitted documents across reviews ({studentDocs.length})
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {studentDocs.map((doc) => (
+                      <button
+                        key={`${doc.reviewId}_${doc.file.storagePath}`}
+                        type="button"
+                        onClick={() => {
+                          void downloadStoredDocument(doc.file).catch((err) =>
+                            showToast(
+                              err instanceof Error ? err.message : 'Unable to download file',
+                              'warning'
+                            )
+                          );
+                        }}
+                        title={`Download ${doc.file.fileName} (${doc.reviewTitle})`}
+                        className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2 text-left"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-medium text-on-surface truncate">
+                              {doc.file.fileName}
+                            </p>
+                            <span className="block truncate text-[11px] text-text-secondary">
+                              {doc.reviewTitle} · {doc.file.fieldLabel}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] shrink-0">
+                          <Download className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Download</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

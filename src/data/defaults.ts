@@ -106,10 +106,10 @@ export const DEFAULT_REVIEW_0_FIELDS: FormFieldDef[] = [
     ],
   },
   {
-    id: 'fld_abstract',
+    id: 'fld_project_description',
     type: 'textarea',
-    label: 'Problem Statement & Proposed Methodology',
-    helperText: 'Summarize dataset sources, objectives, and planned evaluation metrics.',
+    label: 'Project Description (few lines)',
+    helperText: 'Summarize the problem, dataset sources, objectives, and planned evaluation approach.',
     required: true,
     placeholder: 'Describe problem motivation, dataset details, and modeling approach...',
   },
@@ -121,6 +121,39 @@ export const DEFAULT_REVIEW_0_FIELDS: FormFieldDef[] = [
     required: true,
     acceptedFormats: ['pdf', 'ppt', 'pptx', 'doc', 'docx'],
     maxFileSizeMb: Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25,
+  },
+];
+
+/**
+ * Project identity block reused by every review after the first. The field ids
+ * are deliberately stable: whatever the student typed in an earlier review is
+ * carried forward into the matching field of later reviews
+ * (see utils/carryForward.ts), and documents already uploaded show as a badge
+ * instead of being requested again.
+ */
+export const DEFAULT_PROJECT_DETAIL_FIELDS: FormFieldDef[] = [
+  {
+    id: 'fld_heading_project',
+    type: 'heading',
+    label: 'Project Details',
+    helperText: 'Prefilled from your earlier submission. Update only if the project has changed.',
+    required: false,
+  },
+  {
+    id: 'fld_project_title',
+    type: 'text',
+    label: 'Project Title',
+    helperText: 'Carried forward from your previous review submission.',
+    required: true,
+    placeholder: 'e.g., Predictive Clinical Triage Using Tabular Transformers',
+  },
+  {
+    id: 'fld_project_description',
+    type: 'textarea',
+    label: 'Project Description (few lines)',
+    helperText: 'Carried forward from your previous review submission.',
+    required: true,
+    placeholder: 'Summarize the problem, dataset, objectives and approach in a few lines...',
   },
 ];
 

@@ -245,7 +245,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'batchId', 'reviewId', 'studentId', 'regNo',
-          'studentName', 'studentEmail', 'answers', 'uploadedFiles',
+          'studentName', 'studentEmail', 'answers', 'answerLabels', 'uploadedFiles',
           'submittedAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 128
@@ -257,6 +257,7 @@ service cloud.firestore {
         && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
         && isValidEmail(data.studentEmail)
         && data.answers is map
+        && (!('answerLabels' in data) || data.answerLabels is map)
         && data.uploadedFiles is list && data.uploadedFiles.size() <= 10
         && (data.uploadedFiles.size() == 0 || data.uploadedFiles[0] is map)
         && data.submittedAt is timestamp
@@ -512,7 +513,7 @@ service cloud.firestore {
             || (isVerifiedGoogleUser()
               && existing().studentEmail == userEmail()
               && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(existing().reviewId)).data.submissionLinkOpen == true
-              && incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'uploadedFiles', 'updatedAt']))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'answerLabels', 'uploadedFiles', 'updatedAt']))
           );
         allow delete: if isValidId(batchId) && isValidId(submissionId) && isBatchAdmin(batchId);
       }

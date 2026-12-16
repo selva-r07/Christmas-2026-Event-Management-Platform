@@ -22,6 +22,7 @@ import { usePortal } from '../context/PortalContext';
 import {
   ALLOWED_UPLOAD_FORMATS,
   DEFAULT_MARKING_SCHEME,
+  DEFAULT_PROJECT_DETAIL_FIELDS,
   DEFAULT_REVIEW_0_FIELDS,
 } from '../data/defaults';
 import {
@@ -181,6 +182,7 @@ export function ReviewsBuilderView() {
         formFields: useDefaultFields
           ? DEFAULT_REVIEW_0_FIELDS.map((f) => ({ ...f }))
           : [
+              ...DEFAULT_PROJECT_DETAIL_FIELDS.map((f) => ({ ...f })),
               {
                 id: `fld_${createRandomToken(6).toLowerCase()}`,
                 type: 'textarea',
@@ -713,6 +715,25 @@ export function ReviewsBuilderView() {
                     >
                       <Eye className="w-3.5 h-3.5 text-[#0A84FF]" />
                       <span>Preview Form</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormFields((prev) => {
+                          const existing = new Set(prev.map((f) => f.id));
+                          return [
+                            ...prev,
+                            ...DEFAULT_PROJECT_DETAIL_FIELDS.filter(
+                              (f) => !existing.has(f.id)
+                            ).map((f) => ({ ...f })),
+                          ];
+                        });
+                        setDirty(true);
+                      }}
+                      className="apple-btn-secondary min-h-[36px] px-3 rounded-[9px] text-[12.5px] font-medium inline-flex items-center gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#0A84FF]" />
+                      <span>Add Project Details</span>
                     </button>
                     <button
                       type="button"

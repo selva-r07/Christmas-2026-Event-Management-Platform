@@ -12,6 +12,11 @@ import {
 import { usePortal } from '../context/PortalContext';
 import { formatScore } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
+import {
+  collectStudentDocuments,
+  reviewMeta,
+  type StudentDocument,
+} from '../utils/carryForward';
 
 export function FacultyDashboardView() {
   const {
@@ -62,6 +67,22 @@ export function FacultyDashboardView() {
     }
     return map;
   }, [submissions, selectedReview]);
+
+  // Every document each student submitted, across every review of the batch.
+  const docsByStudent = useMemo(() => {
+    const meta = reviewMeta(reviews);
+    const map = new Map<string, StudentDocument[]>();
+    for (const student of activeStudents) {
+      const docs = collectStudentDocuments(
+        submissions,
+        student.id,
+        meta.titleById,
+        meta.orderById
+      );
+      if (docs.length > 0) map.set(student.id, docs);
+    }
+    return map;
+  }, [submissions, activeStudents, reviews]);
 
   const stats = useMemo(() => {
     let submittedForms = 0;
@@ -342,7 +363,7 @@ export function FacultyDashboardView() {
                           <FileText className="w-3 h-3 shrink-0" />
                           <span>
                             {sub
-                              ? `${sub.uploadedFiles.length} file${sub.uploadedFiles.length === 1 ? '' : 's'} submitted`
+                              ? `${sub.uploadedFiles.length} file${sub.uploadedFiles.length === 1 ? '' : 's'} this review`
                               : 'Form not submitted'}
                           </span>
                         </span>
@@ -378,6 +399,42 @@ export function FacultyDashboardView() {
                           ))}
                         </div>
                       )}
+
+                      {(() => {
+                        const docs = docsByStudent.get(student.id) ?? [];
+                        if (docs.length === 0) return null;
+                        return (
+                          <details className="rounded-[9px] border border-white/[0.1] bg-black/25 open:bg-black/35">
+                            <summary className="cursor-pointer select-none list-none px-2.5 py-2 text-[12px] font-medium text-text-secondary hover:text-on-surface">
+                              All documents across reviews ({docs.length})
+                            </summary>
+                            <div className="flex flex-col gap-1.5 px-2 pb-2">
+                              {docs.map((doc) => (
+                                <button
+                                  key={`${doc.reviewId}_${doc.file.storagePath}`}
+                                  type="button"
+                                  onClick={() => handleDownload(doc.file)}
+                                  title={`Download ${doc.file.fileName} (${doc.reviewTitle})`}
+                                  className="inline-flex items-center justify-between gap-2 rounded-[8px] border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-left hover:border-[#0A84FF]/50 hover:bg-[#0A84FF]/10 transition-colors"
+                                >
+                                  <span className="min-w-0 inline-flex items-center gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-[11.5px] text-on-surface">
+                                        {doc.file.fileName}
+                                      </span>
+                                      <span className="block truncate text-[10.5px] text-text-secondary">
+                                        {doc.reviewTitle} · {doc.file.fieldLabel}
+                                      </span>
+                                    </span>
+                                  </span>
+                                  <Download className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                                </button>
+                              ))}
+                            </div>
+                          </details>
+                        );
+                      })()}
                     </div>
 
                     <button

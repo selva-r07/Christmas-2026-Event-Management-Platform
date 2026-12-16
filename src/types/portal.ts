@@ -182,6 +182,8 @@ export interface ReviewSubmission {
   studentName: string;
   studentEmail: string;
   answers: Record<string, string | number>;
+  /** Snapshot of fieldId -> label so later reviews can carry values forward. */
+  answerLabels?: Record<string, string>;
   uploadedFiles: UploadedFileMeta[];
   submittedAt?: unknown;
   updatedAt?: unknown;
