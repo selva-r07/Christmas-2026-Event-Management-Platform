@@ -112,7 +112,7 @@ export function ReviewsBuilderView() {
   const [fieldFormats, setFieldFormats] = useState<AllowedUploadFormat[]>([
     ...ALLOWED_UPLOAD_FORMATS,
   ]);
-  const [fieldMaxMb, setFieldMaxMb] = useState(25);
+  const [fieldMaxMb, setFieldMaxMb] = useState(MAX_UPLOAD_MB);
 
   // Live form preview modal
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -259,7 +259,7 @@ export function ReviewsBuilderView() {
     setFieldRequired(true);
     setFieldOptionsText('Option A\nOption B');
     setFieldFormats([...ALLOWED_UPLOAD_FORMATS]);
-    setFieldMaxMb(25);
+    setFieldMaxMb(MAX_UPLOAD_MB);
     setFieldModalOpen(true);
   };
 
@@ -276,7 +276,7 @@ export function ReviewsBuilderView() {
     setFieldFormats(
       f.acceptedFormats?.length ? [...f.acceptedFormats] : [...ALLOWED_UPLOAD_FORMATS]
     );
-    setFieldMaxMb(f.maxFileSizeMb || MAX_UPLOAD_MB);
+    setFieldMaxMb(Math.min(f.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB));
     setFieldModalOpen(true);
   };
 
@@ -1083,7 +1083,7 @@ export function ReviewsBuilderView() {
                 <input
                   type="number"
                   min={1}
-                  max={25}
+                  max={MAX_UPLOAD_MB}
                   value={fieldMaxMb}
                   onChange={(e) => setFieldMaxMb(Number(e.target.value))}
                   className="w-28 rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-1.5 text-[13.5px] font-mono text-on-surface"

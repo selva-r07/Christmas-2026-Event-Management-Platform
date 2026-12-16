@@ -32,9 +32,20 @@ export const ALLOWED_UPLOAD_FORMATS: readonly AllowedUploadFormat[] = [
 export const UPLOAD_FORMAT_ACCEPT_STRING =
   '.pdf,.ppt,.pptx,.doc,.docx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+// Absolute per-file ceiling. No review, field, or environment setting can raise
+// it: the review builder, the student form, and the API all clamp to this.
+export const HARD_MAX_UPLOAD_MB = 3;
+
 // Per-file limit. Mirrors the server's MAX_UPLOAD_MB. Vercel caps request bodies
-// at ~4.5 MB, so the hosted deployment sets VITE_MAX_UPLOAD_MB=4.
-export const MAX_UPLOAD_MB = Math.max(1, Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25);
+// at ~4.5 MB, so the hosted deployment sets VITE_MAX_UPLOAD_MB=3. An environment
+// value may lower the limit but never raise it above HARD_MAX_UPLOAD_MB.
+export const MAX_UPLOAD_MB = Math.max(
+  1,
+  Math.min(
+    HARD_MAX_UPLOAD_MB,
+    Number(import.meta.env.VITE_MAX_UPLOAD_MB) || HARD_MAX_UPLOAD_MB
+  )
+);
 
 // Hard storage quota per student **per review** - every document submitted for
 // one review, combined. The API rejects any upload that would push the student

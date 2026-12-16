@@ -75,9 +75,17 @@ const SAFE_MIME_BY_EXT: Record<string, string> = {
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
-// Vercel serverless functions cap request bodies at ~4.5 MB, so the hosted
-// deployment sets MAX_UPLOAD_MB=4. Local development keeps the full 25 MB.
-const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB) || 25);
+// Vercel serverless functions cap request bodies at ~4.5 MB. Every file upload
+// is hard-capped at 3 MB regardless of review or field configuration; an env
+// value may lower it but never raise it above HARD_MAX_UPLOAD_MB.
+const HARD_MAX_UPLOAD_MB = 3;
+const MAX_UPLOAD_MB = Math.max(
+  1,
+  Math.min(
+    HARD_MAX_UPLOAD_MB,
+    Number(process.env.MAX_UPLOAD_MB) || HARD_MAX_UPLOAD_MB
+  )
+);
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 // Hard storage quota per student: every document across every review of the
