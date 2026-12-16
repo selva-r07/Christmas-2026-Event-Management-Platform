@@ -522,7 +522,7 @@ export function TemporaryStudentIntakeView({
   // Field id -> review title the value was carried from.
   const prefillSources = useMemo(() => {
     const map: Record<string, string> = {};
-    if (phase.kind !== 'ready_review') return map;
+    if (phase.kind !== 'ready_review' || phase.existingSubmission) return map;
     for (const field of phase.review.formFields) {
       if (field.type === 'heading' || field.type === 'file') continue;
       const prior = findPriorValue(field, priorEntries);
