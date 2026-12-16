@@ -2,7 +2,7 @@
 
 Department of Data Science · Loyola College, Chennai.
 
-Permanent academic project evaluation portal built around a `Batch → Students → Reviews` hierarchy, toggleable temporary QR/link student registration & review submission forms, Firebase Storage document uploads (`PPT/PPTX/PDF/DOC/DOCX`), and multi-faculty rubric grading.
+Permanent academic project evaluation portal built around a `Batch → Students → Reviews` hierarchy, toggleable temporary QR/link student registration & review submission forms, private Supabase S3 document uploads (`PPT/PPTX/PDF/DOC/DOCX`), and per-batch multi-faculty rubric grading.
 
 ## 1. Local Development
 
@@ -13,31 +13,30 @@ npm run build      # produces dist/
 npm run lint       # eslint + tsc checks
 ```
 
-The app uses `firebase-applet-config.json` (public client Firebase config; security is enforced by `firestore.rules` and `storage.rules`).
+The app uses `firebase-applet-config.json` (public client Firebase config; security is enforced by `firestore.rules` and server-side Firebase token verification for `/api/storage/*`).
 
-## 2. Firebase Console Setup (One-Time)
+## 2. Firebase & Supabase S3 Setup (One-Time)
 
-Project: `smartpresence-4011d`.
+Project: `loyola-pemp`.
 Named Firestore Database: `ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5`.
 
 1. **Authentication → Sign-in method**:
-   - Enable **Google** sign-in.
-   - Add `localhost` and your deployed domain under **Authentication → Settings → Authorized domains**.
-2. **Firestore Database**:
+   - Enable **Google** sign-in and configure the **Support email for project**.
+   - Add `localhost` and your AI Studio / deployed domains under **Authentication → Settings → Authorized domains**.
+2. **Firestore Database & Security Rules**:
    - Confirm named database `ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5` exists in native mode.
-3. **Firebase Storage (Required for Student PPT/PDF/DOC Uploads)**:
-   - Open **Storage** in Firebase Console and click **Get Started** to initialize the default bucket (`smartpresence-4011d.firebasestorage.app`).
-   - Deploy both Firestore and Storage rules using Firebase CLI:
+   - Publish `firestore.rules` in Firebase Console (**Firestore Database → Rules**) or via Firebase CLI:
      ```bash
      npm install -g firebase-tools
      firebase login
-     firebase deploy --only firestore:rules,storage
+     firebase deploy --only firestore:rules
      ```
+3. **Supabase S3 Storage (Server-Side Secrets)**:
+   - Configure `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION`, `SUPABASE_S3_BUCKET`, `SUPABASE_S3_ACCESS_KEY_ID`, and `SUPABASE_S3_SECRET_ACCESS_KEY` in AI Studio **Settings → Secrets**.
 4. **Primary Admin Account**:
-   - Sign in via Google using `sylvesterjones557@gmail.com` (`PRIMARY_ADMIN_EMAIL` in `src/data/defaults.ts` and `firestore.rules`).
-   - On first sign-in, `/admins/{uid}`, `portalConfig/public`, and `facultyDirectory/current` are initialized automatically.
-5. **Faculty Panel**:
-   - Add up to 7 faculty evaluators (`f1`–`f7`) under **Faculty Panel** with their official `@loyolacollege.edu` Google email addresses (default designation: `Assistant Professor`).
+   - Sign in via Google (`sylvesterjones557@gmail.com` or any testing Google account while testing mode is active).
+5. **Per-Batch Staff Panel**:
+   - Inside each batch's Admin Workspace, add up to 7 faculty evaluators (`f1`–`f7`) with their Google email addresses.
 
 ## 3. Security Notes
 

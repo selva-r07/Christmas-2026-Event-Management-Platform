@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
+import { downloadStoredDocument } from '../utils/storageClient';
 
 export function FacultyEvaluateView() {
   const {
@@ -26,6 +27,7 @@ export function FacultyEvaluateView() {
     setSelectedStudentId,
     saveEvaluationDraft,
     submitEvaluation,
+    showToast,
   } = usePortal();
 
   const [search, setSearch] = useState('');
@@ -119,7 +121,7 @@ export function FacultyEvaluateView() {
             : priorFile
             ? priorFile.fileName
             : 'No response recorded',
-        fileUrl: priorFile?.downloadUrl,
+        fileMeta: priorFile,
       };
     });
   }, [selectedReview, selectedStudent, submissions]);
@@ -357,16 +359,22 @@ export function FacultyEvaluateView() {
                         <p className="text-[13px] text-on-surface whitespace-pre-wrap mt-0.5">
                           {item.value}
                         </p>
-                        {item.fileUrl && (
-                          <a
-                            href={item.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
+                        {item.fileMeta && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadStoredDocument(item.fileMeta!).catch((err) =>
+                                showToast(
+                                  err instanceof Error ? err.message : 'Unable to download file',
+                                  'warning'
+                                )
+                              );
+                            }}
                             className="inline-flex items-center gap-1 text-[12px] text-[#0A84FF] hover:underline mt-1"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            <span>Open carried-forward file</span>
-                          </a>
+                            <span>Download carried-forward file</span>
+                          </button>
                         )}
                       </div>
                     ))}
@@ -414,12 +422,18 @@ export function FacultyEvaluateView() {
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {currentSubmission.uploadedFiles.map((file) => (
-                          <a
+                          <button
                             key={file.storagePath}
-                            href={file.downloadUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2"
+                            type="button"
+                            onClick={() => {
+                              void downloadStoredDocument(file).catch((err) =>
+                                showToast(
+                                  err instanceof Error ? err.message : 'Unable to download file',
+                                  'warning'
+                                )
+                              );
+                            }}
+                            className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2 text-left"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
@@ -433,7 +447,7 @@ export function FacultyEvaluateView() {
                               </div>
                             </div>
                             <ExternalLink className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
-                          </a>
+                          </button>
                         ))}
                       </div>
                     </div>

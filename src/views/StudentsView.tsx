@@ -18,6 +18,7 @@ import { AppleModal } from '../components/AppleModal';
 import { usePortal } from '../context/PortalContext';
 import { Student } from '../types/portal';
 import { formatScore } from '../utils/scoring';
+import { downloadStoredDocument } from '../utils/storageClient';
 import { ImportedStudentDraft, parseStudentRosterFile } from '../utils/studentImport';
 
 export function StudentsView() {
@@ -697,16 +698,22 @@ export function StudentsView() {
                           {sub.uploadedFiles.length > 0 && (
                             <div className="flex flex-wrap gap-3 pt-1">
                               {sub.uploadedFiles.map((file) => (
-                                <a
+                                <button
                                   key={file.storagePath}
-                                  href={file.downloadUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
+                                  type="button"
+                                  onClick={() => {
+                                    void downloadStoredDocument(file).catch((err) =>
+                                      showToast(
+                                        err instanceof Error ? err.message : 'Unable to download file',
+                                        'warning'
+                                      )
+                                    );
+                                  }}
                                   className="inline-flex items-center gap-1.5 text-[#0A84FF] hover:underline"
                                 >
                                   <FileText className="w-3.5 h-3.5" />
                                   <span>{file.fileName}</span>
-                                </a>
+                                </button>
                               ))}
                             </div>
                           )}

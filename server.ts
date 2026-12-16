@@ -1,0 +1,423 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import express from 'express';
+import multer from 'multer';
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+interface FirebaseAppletConfig {
+  projectId: string;
+  firestoreDatabaseId?: string;
+}
+
+const FIREBASE_JWKS = createRemoteJWKSet(
+  new URL(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+  )
+);
+
+const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
+const STORAGE_PATH_REGEX =
+  /^batches\/([a-zA-Z0-9_-]{1,80})\/reviews\/([a-zA-Z0-9_-]{1,80})\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9._-]{1,180})$/;
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'ppt', 'pptx', 'doc', 'docx']);
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function readFirebaseConfig(): FirebaseAppletConfig {
+  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  const raw = fs.readFileSync(cfgPath, 'utf8');
+  return JSON.parse(raw) as FirebaseAppletConfig;
+}
+
+function getS3Config() {
+  const endpoint = (process.env.SUPABASE_S3_ENDPOINT || '').trim();
+  const region = (process.env.SUPABASE_S3_REGION || 'ap-southeast-1').trim();
+  const bucket = (process.env.SUPABASE_S3_BUCKET || '').trim();
+  const accessKeyId = (process.env.SUPABASE_S3_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = (process.env.SUPABASE_S3_SECRET_ACCESS_KEY || '').trim();
+
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
+    return null;
+  }
+
+  const client = new S3Client({
+    forcePathStyle: true,
+    region,
+    endpoint,
+    credentials: {
+      accessKeyId,
+      secretAccessKey,
+    },
+  });
+
+  return { client, bucket };
+}
+
+interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  idToken: string;
+}
+
+async function verifyFirebaseBearer(authHeader: string | undefined): Promise<VerifiedFirebaseUser | null> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice('Bearer '.length).trim();
+  if (!idToken) return null;
+
+  const cfg = readFirebaseConfig();
+  if (!cfg.projectId) return null;
+
+  try {
+    const { payload } = await jwtVerify(idToken, FIREBASE_JWKS, {
+      issuer: `https://securetoken.google.com/${cfg.projectId}`,
+      audience: cfg.projectId,
+    });
+    const uid = typeof payload.sub === 'string' ? payload.sub : '';
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    const verified = payload.email_verified === true;
+    if (!uid || !email || !verified) return null;
+    return { uid, email, idToken };
+  } catch {
+    return null;
+  }
+}
+
+interface FirestoreFieldValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+}
+
+interface FirestoreRestDoc {
+  fields?: Record<string, FirestoreFieldValue>;
+}
+
+async function fetchFirestoreDocWithToken(
+  docPath: string,
+  idToken: string
+): Promise<{ status: number; doc: FirestoreRestDoc | null }> {
+  const cfg = readFirebaseConfig();
+  const dbId = cfg.firestoreDatabaseId || '(default)';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    cfg.projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents/${docPath}`;
+
+  const resp = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  if (!resp.ok) {
+    return { status: resp.status, doc: null };
+  }
+
+  const json = (await resp.json()) as FirestoreRestDoc;
+  return { status: resp.status, doc: json };
+}
+
+function extractExtension(filename: string): string {
+  const parts = filename.trim().toLowerCase().split('.');
+  return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_UPLOAD_BYTES,
+    files: 1,
+  },
+});
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.get('/api/storage/health', async (req, res) => {
+    const s3 = getS3Config();
+    if (!s3) {
+      res.json({ configured: false, accessible: false });
+      return;
+    }
+
+    if (req.query.verify !== '1') {
+      res.json({ configured: true });
+      return;
+    }
+
+    try {
+      await s3.client.send(
+        new ListObjectsV2Command({
+          Bucket: s3.bucket,
+          MaxKeys: 1,
+        })
+      );
+      res.json({ configured: true, accessible: true });
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'name' in err ? String(err.name) : 'S3Error';
+      const status =
+        err &&
+        typeof err === 'object' &&
+        '$metadata' in err &&
+        err.$metadata &&
+        typeof err.$metadata === 'object' &&
+        'httpStatusCode' in err.$metadata
+          ? Number(err.$metadata.httpStatusCode)
+          : undefined;
+      res.status(502).json({
+        configured: true,
+        accessible: false,
+        code,
+        status,
+        error: err instanceof Error ? err.message : 'S3 connection failed',
+      });
+    }
+  });
+
+  app.post('/api/storage/upload', upload.single('file'), async (req, res) => {
+    try {
+      const user = await verifyFirebaseBearer(req.headers.authorization);
+      if (!user) {
+        res.status(401).json({ error: 'Valid Firebase Google authentication is required.' });
+        return;
+      }
+
+      const s3 = getS3Config();
+      if (!s3) {
+        res.status(503).json({
+          error:
+            'Supabase S3 storage secrets are not configured on the server. Add SUPABASE_S3_ENDPOINT, SUPABASE_S3_BUCKET, SUPABASE_S3_ACCESS_KEY_ID, and SUPABASE_S3_SECRET_ACCESS_KEY in Settings -> Secrets.',
+        });
+        return;
+      }
+
+      const batchId = String(req.body?.batchId || '').trim();
+      const reviewId = String(req.body?.reviewId || '').trim();
+      const studentId = String(req.body?.studentId || '').trim();
+      const file = req.file;
+
+      if (
+        !SAFE_ID_REGEX.test(batchId) ||
+        !SAFE_ID_REGEX.test(reviewId) ||
+        !SAFE_ID_REGEX.test(studentId)
+      ) {
+        res.status(400).json({ error: 'Invalid batch, review, or student identifier.' });
+        return;
+      }
+
+      if (!file || !file.buffer || file.size === 0) {
+        res.status(400).json({ error: 'A non-empty document file is required.' });
+        return;
+      }
+
+      const ext = extractExtension(file.originalname);
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        res.status(400).json({
+          error: 'Unsupported file type. Only PDF, PPT, PPTX, DOC, and DOCX files are allowed.',
+        });
+        return;
+      }
+
+      // Authorize via Firestore rules using caller's Firebase ID token
+      const [studentRes, reviewRes] = await Promise.all([
+        fetchFirestoreDocWithToken(`batches/${batchId}/students/${studentId}`, user.idToken),
+        fetchFirestoreDocWithToken(`batches/${batchId}/reviews/${reviewId}`, user.idToken),
+      ]);
+
+      if (studentRes.status !== 200 || !studentRes.doc || reviewRes.status !== 200 || !reviewRes.doc) {
+        res.status(403).json({
+          error: 'You are not authorized to upload files for this student and review.',
+        });
+        return;
+      }
+
+      const studentEmail = (studentRes.doc.fields?.email?.stringValue || '').trim().toLowerCase();
+      const studentActive = studentRes.doc.fields?.active?.booleanValue === true;
+      const reviewOpen = reviewRes.doc.fields?.submissionLinkOpen?.booleanValue === true;
+
+      if (studentEmail === user.email) {
+        if (!studentActive || !reviewOpen) {
+          res.status(403).json({
+            error: 'This review submission window is closed or your student record is inactive.',
+          });
+          return;
+        }
+      } else {
+        // Non-student caller must be the batch owner admin
+        const batchRes = await fetchFirestoreDocWithToken(`batches/${batchId}`, user.idToken);
+        const ownerUid = batchRes.doc?.fields?.ownerAdminUid?.stringValue || '';
+        const ownerEmail = (batchRes.doc?.fields?.ownerAdminEmail?.stringValue || '').toLowerCase();
+        if (batchRes.status !== 200 || (ownerUid !== user.uid && ownerEmail !== user.email)) {
+          res.status(403).json({
+            error: 'Only the matching active student or Batch Admin can upload submission files.',
+          });
+          return;
+        }
+      }
+
+      const safeFileName = file.originalname.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120);
+      const storagePath = `batches/${batchId}/reviews/${reviewId}/${studentId}/${Date.now()}_${safeFileName}`;
+
+      await s3.client.send(
+        new PutObjectCommand({
+          Bucket: s3.bucket,
+          Key: storagePath,
+          Body: file.buffer,
+          ContentType: file.mimetype || 'application/octet-stream',
+          ContentDisposition: `attachment; filename="${safeFileName}"`,
+        })
+      );
+
+      res.json({
+        storagePath,
+        downloadUrl: `/api/storage/download?path=${encodeURIComponent(storagePath)}`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Upload failed.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get('/api/storage/signed-url', async (req, res) => {
+    try {
+      const user = await verifyFirebaseBearer(req.headers.authorization);
+      if (!user) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+
+      const s3 = getS3Config();
+      if (!s3) {
+        res.status(503).json({ error: 'Supabase S3 storage secrets are not configured.' });
+        return;
+      }
+
+      const rawPath = String(req.query.path || '').trim();
+      const match = STORAGE_PATH_REGEX.exec(rawPath);
+      if (!match) {
+        res.status(400).json({ error: 'Invalid storage path.' });
+        return;
+      }
+
+      const [, batchId, , studentId] = match;
+      const studentRes = await fetchFirestoreDocWithToken(
+        `batches/${batchId}/students/${studentId}`,
+        user.idToken
+      );
+      if (studentRes.status !== 200) {
+        res.status(403).json({ error: 'You are not authorized to access this document.' });
+        return;
+      }
+
+      const url = await getSignedUrl(
+        s3.client,
+        new GetObjectCommand({
+          Bucket: s3.bucket,
+          Key: rawPath,
+        }),
+        { expiresIn: 120 }
+      );
+
+      res.json({ url });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to generate link.' });
+    }
+  });
+
+  app.get('/api/storage/download', async (req, res) => {
+    try {
+      const user = await verifyFirebaseBearer(req.headers.authorization);
+      if (!user) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+
+      const s3 = getS3Config();
+      if (!s3) {
+        res.status(503).json({ error: 'Supabase S3 storage secrets are not configured.' });
+        return;
+      }
+
+      const rawPath = String(req.query.path || '').trim();
+      const match = STORAGE_PATH_REGEX.exec(rawPath);
+      if (!match) {
+        res.status(400).json({ error: 'Invalid storage path.' });
+        return;
+      }
+
+      const [, batchId, , studentId, fileName] = match;
+      const studentRes = await fetchFirestoreDocWithToken(
+        `batches/${batchId}/students/${studentId}`,
+        user.idToken
+      );
+      if (studentRes.status !== 200) {
+        res.status(403).json({ error: 'You are not authorized to download this document.' });
+        return;
+      }
+
+      const obj = await s3.client.send(
+        new GetObjectCommand({
+          Bucket: s3.bucket,
+          Key: rawPath,
+        })
+      );
+
+      if (!obj.Body) {
+        res.status(404).json({ error: 'File not found in storage.' });
+        return;
+      }
+
+      const bytes = await obj.Body.transformToByteArray();
+      const safeHeaderName = fileName.replace(/["\r\n]/g, '_');
+      res.setHeader('Content-Type', obj.ContentType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeHeaderName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.send(Buffer.from(bytes));
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Download failed.' });
+    }
+  });
+
+  // Multer file-size error handler
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 'LIMIT_FILE_SIZE') {
+        res.status(413).json({ error: 'File exceeds the 25 MB limit.' });
+        return;
+      }
+      next(err);
+    }
+  );
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Loyola PEM server running on http://0.0.0.0:${port}`);
+  });
+}
+
+void startServer();

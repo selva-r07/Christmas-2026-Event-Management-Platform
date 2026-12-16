@@ -12,7 +12,6 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -35,8 +34,8 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
-  storage,
 } from '../firebase';
+import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
 import {
   AllowedUploadFormat,
   LinkToken,
@@ -321,30 +320,18 @@ export function TemporaryStudentIntakeView({
       return;
     }
 
-    const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const storagePath = `batches/${phase.linkDoc.batchId}/reviews/${phase.review.id}/${phase.student.id}/${Date.now()}_${safeFileName}`;
-    const storageRef = ref(storage, storagePath);
-
     try {
-      const uploadTask = uploadBytesResumable(storageRef, file, {
-        contentType: file.type || 'application/octet-stream',
+      setUploadProgress((prev) => ({ ...prev, [fieldId]: 0 }));
+      const { storagePath, downloadUrl } = await uploadReviewDocumentToServer({
+        file,
+        batchId: phase.linkDoc.batchId,
+        reviewId: phase.review.id,
+        studentId: phase.student.id,
+        onProgress: (pct) => {
+          setUploadProgress((prev) => ({ ...prev, [fieldId]: pct }));
+        },
       });
 
-      await new Promise<void>((resolve, reject) => {
-        uploadTask.on(
-          'state_changed',
-          (snapshot) => {
-            const pct = Math.round(
-              (snapshot.bytesTransferred / Math.max(1, snapshot.totalBytes)) * 100
-            );
-            setUploadProgress((prev) => ({ ...prev, [fieldId]: pct }));
-          },
-          (error) => reject(error),
-          () => resolve()
-        );
-      });
-
-      const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
       const fileMeta: UploadedFileMeta = {
         fieldId,
         fieldLabel,
@@ -374,7 +361,7 @@ export function TemporaryStudentIntakeView({
       setFormError(
         err instanceof Error
           ? `Upload failed: ${err.message}`
-          : 'Document upload failed. Verify Firebase Storage is enabled.'
+          : 'Document upload failed. Verify server Supabase S3 storage secrets are configured.'
       );
     }
   };
@@ -464,7 +451,7 @@ export function TemporaryStudentIntakeView({
             : priorFile
             ? `Uploaded file: ${priorFile.fileName}`
             : 'Not submitted in previous review',
-        fileUrl: priorFile?.downloadUrl,
+        fileMeta: priorFile,
       };
     });
   }, [phase]);
@@ -796,16 +783,21 @@ export function TemporaryStudentIntakeView({
                         <p className="text-[13.5px] text-on-surface whitespace-pre-wrap">
                           {item.value}
                         </p>
-                        {item.fileUrl && (
-                          <a
-                            href={item.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[12.5px] text-[#0A84FF] hover:underline inline-flex items-center gap-1"
+                        {item.fileMeta && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadStoredDocument(item.fileMeta!).catch((err) =>
+                                setFormError(
+                                  err instanceof Error ? err.message : 'Unable to download document.'
+                                )
+                              );
+                            }}
+                            className="text-[12.5px] text-[#0A84FF] hover:underline inline-flex items-center gap-1 self-start"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>View previously submitted document</span>
-                          </a>
+                            <span>Download previously submitted document</span>
+                          </button>
                         )}
                       </div>
                     ))}
@@ -856,14 +848,19 @@ export function TemporaryStudentIntakeView({
                             <div className="flex items-center gap-2.5 min-w-0">
                               <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
                               <div className="min-w-0">
-                                <a
-                                  href={uploaded.downloadUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-[13.5px] font-medium text-on-surface hover:text-[#0A84FF] truncate block"
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void downloadStoredDocument(uploaded).catch((err) =>
+                                      setFormError(
+                                        err instanceof Error ? err.message : 'Unable to download document.'
+                                      )
+                                    );
+                                  }}
+                                  className="text-[13.5px] font-medium text-on-surface hover:text-[#0A84FF] truncate block text-left"
                                 >
                                   {uploaded.fileName}
-                                </a>
+                                </button>
                                 <span className="text-[11.5px] text-text-secondary font-mono">
                                   {(uploaded.fileSize / (1024 * 1024)).toFixed(2)} MB
                                 </span>
