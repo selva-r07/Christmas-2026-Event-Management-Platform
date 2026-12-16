@@ -5,17 +5,13 @@ import {
   PortalPublicConfig,
 } from '../types/portal';
 
+// 🔒 Root admin (hardcoded, immutable from the app).
+// Keep EXACTLY in sync with isRootAdminEmail() in firestore.rules.
 export const PRIMARY_ADMIN_EMAIL = 'sylvesterjones557@gmail.com';
 
-// 🔒 Admin allowlist. ONLY these Google accounts can enter the admin space.
-// Keep this list EXACTLY in sync with isProductionMainAdminEmail() in firestore.rules.
-export const PRODUCTION_ADMIN_EMAILS: readonly string[] = [
-  PRIMARY_ADMIN_EMAIL,
-  // TODO: second admin Google email
-  // 'second.admin@loyolacollege.edu',
-  // TODO: third admin Google email
-  // 'third.admin@loyolacollege.edu',
-];
+// Root admins. Companion admins are NOT listed here — they live in
+// Firestore at adminSettings/allowlist and are managed from Admin Settings.
+export const PRODUCTION_ADMIN_EMAILS: readonly string[] = [PRIMARY_ADMIN_EMAIL];
 
 // Security: must stay false in production. When true, ANY verified Google
 // account that clicks "Admin Sign In" is granted admin access.
