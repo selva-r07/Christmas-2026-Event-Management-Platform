@@ -65,16 +65,29 @@ export async function downloadStoredDocument(file: UploadedFileMeta): Promise<vo
     throw new Error('Document storage path is missing.');
   }
 
-  // Backward compatibility if an older Firebase Storage https URL exists
+  // Backward compatibility for older Firebase Storage links. The metadata lives
+  // in a student-writable document, so the host is allowlisted to known storage
+  // domains - otherwise a student could turn every staff "Download" click into a
+  // redirect to an arbitrary (phishing) site.
+  const LEGACY_STORAGE_HOST =
+    /(^|\.)(firebasestorage\.googleapis\.com|storage\.googleapis\.com|firebasestorage\.app|supabase\.co)$/i;
   if (file.downloadUrl && /^https:\/\//i.test(file.downloadUrl)) {
-    const link = document.createElement('a');
-    link.href = file.downloadUrl;
-    link.download = file.fileName;
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    return;
+    let safeLegacy = false;
+    try {
+      safeLegacy = LEGACY_STORAGE_HOST.test(new URL(file.downloadUrl).hostname);
+    } catch {
+      safeLegacy = false;
+    }
+    if (safeLegacy) {
+      const link = document.createElement('a');
+      link.href = file.downloadUrl;
+      link.download = file.fileName;
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
   }
 
   const user = auth.currentUser;

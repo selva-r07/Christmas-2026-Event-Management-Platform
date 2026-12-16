@@ -180,6 +180,7 @@ async function verifyFirebaseBearer(
 interface FirestoreFieldValue {
   stringValue?: string;
   booleanValue?: boolean;
+  arrayValue?: { values?: Array<{ stringValue?: string }> };
 }
 
 interface FirestoreRestDoc {
@@ -344,11 +345,21 @@ export function createApp(): express.Express {
           return;
         }
       } else {
-        // Non-student caller must be the batch owner admin
-        const batchRes = await fetchFirestoreDocWithToken(`batches/${batchId}`, user.idToken);
+        // Non-student caller must be a portal admin: the batch owner, or any
+        // allowlisted admin (root + companion admins share all admin powers).
+        const [batchRes, allowlistRes] = await Promise.all([
+          fetchFirestoreDocWithToken(`batches/${batchId}`, user.idToken),
+          fetchFirestoreDocWithToken('adminSettings/allowlist', user.idToken),
+        ]);
         const ownerUid = batchRes.doc?.fields?.ownerAdminUid?.stringValue || '';
         const ownerEmail = (batchRes.doc?.fields?.ownerAdminEmail?.stringValue || '').toLowerCase();
-        if (batchRes.status !== 200 || (ownerUid !== user.uid && ownerEmail !== user.email)) {
+        const allowlisted = (
+          allowlistRes.doc?.fields?.emails?.arrayValue?.values || []
+        ).some((entry) => (entry.stringValue || '').trim().toLowerCase() === user.email);
+        if (
+          batchRes.status !== 200 ||
+          (ownerUid !== user.uid && ownerEmail !== user.email && !allowlisted)
+        ) {
           res.status(403).json({
             error: 'Only the matching active student or Batch Admin can upload submission files.',
           });

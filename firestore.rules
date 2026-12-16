@@ -575,7 +575,7 @@ service cloud.firestore {
     // Append-only Audit Log
     match /auditLogs/{logId} {
       allow get, list: if isAdmin();
-      allow create: if isValidId(logId) && isValidAuditLog(incoming())
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming())
         && incoming().id == logId
         && incoming().actorEmail == userEmail()
         && incoming().createdAt == request.time;
