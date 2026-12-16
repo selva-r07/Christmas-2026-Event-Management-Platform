@@ -8,12 +8,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppleModal } from '../components/AppleModal';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 import {
   DEFAULT_DEPARTMENT_NAME,
   DEFAULT_FACULTY_DESIGNATION,
   MAX_FACULTY_SLOTS,
 } from '../data/defaults';
+import { formatFirebaseError } from '../firebase';
 import {
   FACULTY_SLOT_IDS,
   FacultyProfile,
@@ -27,6 +29,7 @@ export function FacultyPanelView() {
     saveFacultyProfile,
     deleteFacultyProfile,
     navigate,
+    showToast,
   } = usePortal();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -38,6 +41,7 @@ export function FacultyPanelView() {
   const [phone, setPhone] = useState('');
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingSlot, setDeletingSlot] = useState<FacultySlotId | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   if (!activeBatch) {
@@ -105,9 +109,21 @@ export function FacultyPanelView() {
       });
       setModalOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to save staff profile.');
+      setFormError(formatFirebaseError(err, 'Failed to save staff profile.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteFaculty = async (slotId: FacultySlotId) => {
+    if (deletingSlot) return;
+    setDeletingSlot(slotId);
+    try {
+      await deleteFacultyProfile(activeBatch.id, slotId);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to remove staff evaluator.'), 'warning');
+    } finally {
+      setDeletingSlot(null);
     }
   };
 
@@ -115,14 +131,20 @@ export function FacultyPanelView() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[12.5px] font-medium text-[#0A84FF]">
+          <AnimatedBackButton
+            label={`Back to ${activeBatch.name}`}
+            compactLabel="Back"
+            onClick={() => navigate('batch-overview')}
+            className="mb-2 min-h-[36px] px-3 text-[12.5px]"
+          />
+          <span className="block text-[12.5px] font-medium text-[#0A84FF]">
             {activeBatch.name} · Batch Staff Evaluators (Max {MAX_FACULTY_SLOTS})
           </span>
           <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
             Batch Staff Panel ({facultyList.length} / {MAX_FACULTY_SLOTS})
           </h1>
-          <p className="text-[13.5px] text-text-secondary max-w-3xl">
-            Staff added here can sign in with Google only while this batch&apos;s Admin session is active, and can enter marks when Evaluation is turned ON. Active staff marks are averaged per student.
+          <p className="text-[13.5px] text-text-secondary max-w-2xl">
+            Manage authorized staff evaluators for this batch. Active staff marks are averaged per student.
           </p>
         </div>
 
@@ -188,11 +210,16 @@ export function FacultyPanelView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void deleteFacultyProfile(activeBatch.id, fac.id)}
-                    className="p-2 rounded-[8px] text-text-secondary hover:text-danger hover:bg-white/[0.07]"
+                    disabled={deletingSlot === fac.id}
+                    onClick={() => void handleDeleteFaculty(fac.id)}
+                    className="p-2 rounded-[8px] text-text-secondary hover:text-danger hover:bg-white/[0.07] disabled:opacity-40"
                     aria-label={`Remove ${fac.name}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingSlot === fac.id ? (
+                      <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
               </div>

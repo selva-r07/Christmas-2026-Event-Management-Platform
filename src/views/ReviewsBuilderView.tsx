@@ -18,7 +18,9 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { AppleModal } from '../components/AppleModal';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
+import { formatFirebaseError } from '../firebase';
 import {
   ALLOWED_UPLOAD_FORMATS,
   DEFAULT_MARKING_SCHEME,
@@ -207,6 +209,8 @@ export function ReviewsBuilderView() {
       });
       setSelectedReviewId(createdId);
       setCreateModalOpen(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to create review.'), 'warning');
     } finally {
       setCreating(false);
     }
@@ -233,6 +237,8 @@ export function ReviewsBuilderView() {
         markingScheme: selectedReview.markingScheme,
       });
       setDirty(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save review configuration.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -245,6 +251,8 @@ export function ReviewsBuilderView() {
       await deleteReview(activeBatch.id, deleteTarget.id);
       setDeleteTarget(null);
       setSelectedReviewId(null);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to delete review.'), 'warning');
     } finally {
       setDeleting(false);
     }
@@ -399,14 +407,20 @@ export function ReviewsBuilderView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[12.5px] font-medium text-[#0A84FF]">
-            {activeBatch.name} · Dynamic Form &amp; Cadence Builder
+          <AnimatedBackButton
+            label={`Back to ${activeBatch.name}`}
+            compactLabel="Back"
+            onClick={() => navigate('batch-overview')}
+            className="mb-2 min-h-[36px] px-3 text-[12.5px]"
+          />
+          <span className="block text-[12.5px] font-medium text-[#0A84FF]">
+            {activeBatch.name} · Form &amp; Cadence Builder
           </span>
           <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
             Reviews &amp; Forms ({reviews.length})
           </h1>
           <p className="text-[13.5px] text-text-secondary">
-            Build Review 0, Review 1, and monthly milestones with custom fields, PPT/PDF/DOC uploads, and carry-forward read-only fields.
+            Configure review milestones, student submission fields, and carry-forward records.
           </p>
         </div>
 
@@ -526,7 +540,7 @@ export function ReviewsBuilderView() {
                       className="apple-btn-secondary min-h-[36px] px-3 rounded-[9px] text-[12.5px] font-medium inline-flex items-center gap-1.5"
                     >
                       <QrCode className="w-3.5 h-3.5" />
-                      <span>QR Link</span>
+                      <span>Batch QR</span>
                     </button>
                     <button
                       type="button"
@@ -1127,6 +1141,7 @@ export function ReviewsBuilderView() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         labelledBy="delete-review-title"
+        rimVariant="destructive"
       >
         <div className="flex flex-col gap-4">
           <h2 id="delete-review-title" className="text-[19px] font-semibold text-on-surface">

@@ -122,6 +122,8 @@ export interface Batch {
   reviewCount: number;
   registrationLinkOpen: boolean;
   registrationLinkToken: string;
+  activeQrReviewId?: string;
+  activeGuideNames?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -215,6 +217,7 @@ export interface LinkToken {
   reviewId: string;
   reviewTitle: string;
   isOpen: boolean;
+  guideNames?: string[];
   expiresAtIso: string;
   createdByEmail: string;
   createdAt?: unknown;
@@ -256,6 +259,29 @@ export interface StudentResultRow {
   averageScore: number | null;
   maxMarks: number;
   percentage: number | null;
+}
+
+export interface CumulativeReviewCell {
+  reviewId: string;
+  submission: ReviewSubmission | null;
+  submittedCount: number;
+  averageScore: number | null;
+  maxMarks: number;
+  docsCount: number;
+}
+
+export interface CumulativeStudentResultRow {
+  student: Student;
+  perReview: Record<string, CumulativeReviewCell>;
+  submittedReviewsCount: number;
+  gradedReviewsCount: number;
+  totalReviewsCount: number;
+  rawCumulativeTotal: number | null;
+  totalMaxMarks: number;
+  gradedMaxMarks: number;
+  cumulativePercentage: number | null;
+  totalDocsCount: number;
+  anyEvaluatedByFaculty: Partial<Record<FacultySlotId, boolean>>;
 }
 
 export interface FacultyCumulativeStat {

@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { isValidRegNo, normalizeRegNo, regNoEmailLocalPart } from './regNo';
 
 export interface ImportedStudentDraft {
@@ -35,6 +34,7 @@ export async function parseStudentRosterFile(file: File): Promise<{
     throw new Error('Roster spreadsheet exceeds the 10 MB size limit.');
   }
   const buffer = await file.arrayBuffer();
+  const XLSX = await import('xlsx');
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
@@ -114,7 +114,7 @@ export async function parseStudentRosterFile(file: File): Promise<{
       mobile: (normalized.mobile || normalized.phone || normalized.contact || '').trim(),
       projectTitle: (normalized.projecttitle || normalized.title || normalized.project || '').trim(),
       projectDomain: (normalized.domain || normalized.projectdomain || normalized.area || '').trim(),
-      guideName: (normalized.guide || normalized.guidename || normalized.mentor || '').trim(),
+      guideName: (normalized.guide || normalized.guidename || normalized.mentor || '').trim() || 'None',
     });
   }
 

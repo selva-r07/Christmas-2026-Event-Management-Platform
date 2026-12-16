@@ -10,7 +10,7 @@ import { FormFieldDef, Review, ReviewSubmission, Student, UploadedFileMeta } fro
  * being requested again.
  */
 
-export type ProjectFieldGroup = 'title' | 'description' | null;
+export type ProjectFieldGroup = 'title' | 'description' | 'domain' | null;
 
 export interface PriorEntry {
   reviewId: string;
@@ -30,6 +30,14 @@ const TITLE_ALIASES = [
   'title',
 ];
 
+const DOMAIN_ALIASES = [
+  'primary domain',
+  'project domain',
+  'domain',
+  'specialization',
+  'project domain specialization',
+];
+
 const DESCRIPTION_ALIASES = [
   'project description',
   'project description few lines',
@@ -46,6 +54,7 @@ const DESCRIPTION_ALIASES = [
 /** Field ids used by earlier releases / the seeded review 0 form. */
 const ID_GROUPS: Record<string, ProjectFieldGroup> = {
   fld_project_title: 'title',
+  fld_domain: 'domain',
   fld_abstract: 'description',
   fld_project_description: 'description',
 };
@@ -62,6 +71,7 @@ export function groupForLabel(label: string): ProjectFieldGroup {
   if (!key) return null;
   if (DESCRIPTION_ALIASES.includes(key)) return 'description';
   if (TITLE_ALIASES.includes(key)) return 'title';
+  if (DOMAIN_ALIASES.includes(key)) return 'domain';
   return null;
 }
 
@@ -227,4 +237,29 @@ export function collectStudentDocuments(
   return docs.sort(
     (a, b) => a.reviewOrder - b.reviewOrder || a.file.fileName.localeCompare(b.file.fileName)
   );
+}
+
+/** Extracts projectTitle and projectDomain from a review form submission for student record sync. */
+export function extractProjectMetadataFromAnswers(
+  formFields: FormFieldDef[],
+  answers: Record<string, string | number>
+): { projectTitle?: string; projectDomain?: string } {
+  let projectTitle: string | undefined;
+  let projectDomain: string | undefined;
+
+  for (const field of formFields) {
+    if (field.type === 'heading' || field.type === 'file') continue;
+    const raw = answers[field.id];
+    if (raw === undefined || raw === null) continue;
+    const val = String(raw).trim();
+    if (!val) continue;
+    const group = groupForField(field);
+    if (group === 'title' && !projectTitle) {
+      projectTitle = val.slice(0, 240);
+    } else if (group === 'domain' && !projectDomain) {
+      projectDomain = val.slice(0, 120);
+    }
+  }
+
+  return { projectTitle, projectDomain };
 }

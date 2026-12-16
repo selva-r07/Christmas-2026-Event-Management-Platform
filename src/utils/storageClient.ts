@@ -1,19 +1,31 @@
 import { auth } from '../firebase';
 import { UploadedFileMeta } from '../types/portal';
 
+const UPLOAD_TIMEOUT_MS = 90_000;
+const DOWNLOAD_TIMEOUT_MS = 45_000;
+
 export async function uploadReviewDocumentToServer(params: {
   file: File;
   batchId: string;
   reviewId: string;
   studentId: string;
   onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
 }): Promise<{
   storagePath: string;
   downloadUrl: string;
 }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('No internet connection. Reconnect before uploading.');
+  }
+
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Sign in with Google before uploading a document.');
+  }
+
+  if (params.signal?.aborted) {
+    throw new Error('Upload cancelled.');
   }
 
   const idToken = await user.getIdToken();
@@ -26,7 +38,17 @@ export async function uploadReviewDocumentToServer(params: {
   return await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/storage/upload');
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+
+    const onAbortSignal = () => {
+      xhr.abort();
+    };
+    params.signal?.addEventListener('abort', onAbortSignal, { once: true });
+
+    const cleanup = () => {
+      params.signal?.removeEventListener('abort', onAbortSignal);
+    };
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && params.onProgress) {
@@ -36,6 +58,7 @@ export async function uploadReviewDocumentToServer(params: {
     };
 
     xhr.onload = () => {
+      cleanup();
       try {
         const parsed = JSON.parse(xhr.responseText || '{}') as {
           storagePath?: string;
@@ -56,7 +79,18 @@ export async function uploadReviewDocumentToServer(params: {
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error while uploading file.'));
+      cleanup();
+      reject(new Error('Network error while uploading file. Check your connection and try again.'));
+    };
+
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Upload timed out. Check your internet speed and try again.'));
+    };
+
+    xhr.onabort = () => {
+      cleanup();
+      reject(new Error('Upload cancelled.'));
     };
 
     xhr.send(formData);
@@ -67,6 +101,9 @@ export async function downloadStoredDocument(file: UploadedFileMeta): Promise<vo
   if (!file.storagePath) {
     throw new Error('Document storage path is missing.');
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('No internet connection. Reconnect before downloading.');
+  }
 
   const user = auth.currentUser;
   if (!user) {
@@ -74,14 +111,28 @@ export async function downloadStoredDocument(file: UploadedFileMeta): Promise<vo
   }
 
   const idToken = await user.getIdToken();
-  const resp = await fetch(
-    `/api/storage/download?path=${encodeURIComponent(file.storagePath)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-      },
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), DOWNLOAD_TIMEOUT_MS);
+
+  let resp: Response;
+  try {
+    resp = await fetch(
+      `/api/storage/download?path=${encodeURIComponent(file.storagePath)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        signal: controller.signal,
+      }
+    );
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Download timed out. Check your connection and try again.');
     }
-  );
+    throw new Error('Network error while downloading file.');
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 
   if (!resp.ok) {
     let errMsg = `Download failed (HTTP ${resp.status})`;

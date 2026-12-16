@@ -1,5 +1,11 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
-import { signInWithPopup, signOut } from 'firebase/auth';
+import React, { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AuthError,
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -20,26 +26,31 @@ import {
   Loader2,
   Lock,
   LogOut,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   UploadCloud,
+  WifiOff,
+  X,
 } from 'lucide-react';
+import { LoaderOne } from '../components/ui/unique-loader-components';
 import {
   ALLOWED_UPLOAD_FORMATS,
   MAX_UPLOAD_MB,
   UPLOAD_FORMAT_ACCEPT_STRING,
 } from '../data/defaults';
 import {
-  OperationType,
   auth,
   db,
+  formatFirebaseError,
   googleProvider,
-  handleFirestoreError,
+  isOfflineError,
 } from '../firebase';
 import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
 import { displayRegNo } from '../utils/regNo';
 import {
   buildPriorEntries,
+  extractProjectMetadataFromAnswers,
   findPriorFile,
   findPriorValue,
   projectSnapshot,
@@ -63,13 +74,27 @@ const TOKEN_REGEX = /^[a-zA-Z0-9_-]{20,64}$/;
 
 type IntakePhase =
   | { kind: 'loading' }
-  | { kind: 'closed'; title: string; message: string }
+  | { kind: 'closed'; title: string; message: string; canRetry?: boolean }
   | { kind: 'auth_required'; linkDoc: LinkToken }
   | { kind: 'unauthorized_student'; linkDoc: LinkToken; signedEmail: string }
+  | {
+      kind: 'already_registered';
+      linkDoc: LinkToken;
+      student: Student;
+    }
   | {
       kind: 'ready_registration';
       linkDoc: LinkToken;
       student: Student;
+    }
+  | {
+      kind: 'ready_onboarding_for_review';
+      linkDoc: LinkToken;
+      student: Student;
+      review: Review;
+      priorSubmissions: ReviewSubmission[];
+      priorReviews: Review[];
+      existingSubmission: ReviewSubmission | null;
     }
   | {
       kind: 'ready_review';
@@ -96,11 +121,9 @@ export function TemporaryStudentIntakeView({
   const [submitBusy, setSubmitBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Registration editable fields (Name & RegNo are locked!)
+  // First-time onboarding editable fields (Name & RegNo are locked)
   const [mobile, setMobile] = useState('');
-  const [projectTitle, setProjectTitle] = useState('');
-  const [projectDomain, setProjectDomain] = useState('');
-  const [guideName, setGuideName] = useState('');
+  const [guideName, setGuideName] = useState('None');
 
   // Dynamic review answers + uploaded files
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
@@ -108,6 +131,22 @@ export function TemporaryStudentIntakeView({
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
   // Per-field toggle: show the uploader even when an earlier review already supplied the file.
   const [revealUpload, setRevealUpload] = useState<Record<string, boolean>>({});
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
+  const uploadControllersRef = useRef<Record<string, AbortController>>({});
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      Object.values(uploadControllersRef.current).forEach((ctrl) => ctrl.abort());
+    };
+  }, []);
 
   const resolveLinkSession = async () => {
     const cleanToken = token.trim();
@@ -120,10 +159,21 @@ export function TemporaryStudentIntakeView({
       return;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setPhase({
+        kind: 'closed',
+        title: 'No Internet Connection',
+        message: 'Reconnect to Wi-Fi or mobile data, then tap Retry to open this form.',
+        canRetry: true,
+      });
+      return;
+    }
+
     setPhase({ kind: 'loading' });
     setFormError(null);
 
     try {
+      await auth.authStateReady();
       const linkSnap = await getDoc(doc(db, 'linkTokens', cleanToken));
       if (!linkSnap.exists()) {
         setPhase({
@@ -171,11 +221,21 @@ export function TemporaryStudentIntakeView({
         return;
       }
 
+      const allowedGuides = Array.from(
+        new Set((linkDoc.guideNames ?? []).map((g) => g.trim()).filter(Boolean))
+      );
+      const initialGuide =
+        student.guideName && allowedGuides.includes(student.guideName.trim())
+          ? student.guideName.trim()
+          : 'None';
+
       if (linkDoc.mode === 'registration') {
+        if (student.registrationStatus === 'Registered') {
+          setPhase({ kind: 'already_registered', linkDoc, student });
+          return;
+        }
         setMobile(student.mobile || '');
-        setProjectTitle(student.projectTitle || '');
-        setProjectDomain(student.projectDomain || '');
-        setGuideName(student.guideName || '');
+        setGuideName(initialGuide);
         setPhase({ kind: 'ready_registration', linkDoc, student });
         return;
       }
@@ -235,6 +295,21 @@ export function TemporaryStudentIntakeView({
       setAnswers(existingSubmission?.answers ?? {});
       setUploadedFiles(existingSubmission?.uploadedFiles ?? []);
 
+      if (student.registrationStatus === 'Pending') {
+        setMobile(student.mobile || '');
+        setGuideName(initialGuide);
+        setPhase({
+          kind: 'ready_onboarding_for_review',
+          linkDoc,
+          student,
+          review,
+          priorSubmissions,
+          priorReviews,
+          existingSubmission,
+        });
+        return;
+      }
+
       setPhase({
         kind: 'ready_review',
         linkDoc,
@@ -245,32 +320,70 @@ export function TemporaryStudentIntakeView({
         existingSubmission,
       });
     } catch (err) {
+      const offline = isOfflineError(err);
       setPhase({
         kind: 'closed',
-        title: 'Link Closed or Restricted',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Unable to verify this temporary link right now.',
+        title: offline ? 'Connection Lost' : 'Link Closed or Restricted',
+        message: offline
+          ? 'Could not reach the portal server. Check your internet connection and tap Retry.'
+          : formatFirebaseError(err, 'Unable to verify this temporary link right now.'),
+        canRetry: offline,
       });
     }
   };
 
   useEffect(() => {
-    void resolveLinkSession();
+    let active = true;
+    void (async () => {
+      try {
+        await getRedirectResult(auth);
+      } catch (err) {
+        const code = (err as AuthError)?.code ?? '';
+        if (active && code && code !== 'auth/popup-closed-by-user') {
+          setFormError(formatFirebaseError(err, 'Google sign-in failed.'));
+        }
+      }
+      if (active) {
+        await resolveLinkSession();
+      }
+    })();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   const handleGoogleSignIn = async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setFormError('You appear to be offline. Reconnect before signing in.');
+      return;
+    }
     setAuthBusy(true);
     setFormError(null);
     try {
       await signInWithPopup(auth, googleProvider);
       await resolveLinkSession();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setFormError(msg);
+      const code = (err as AuthError)?.code ?? '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setFormError(
+            formatFirebaseError(
+              redirectErr,
+              'Popup was blocked. Allow popups in your browser and retry.'
+            )
+          );
+          return;
+        }
+      }
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setFormError(formatFirebaseError(err, 'Google sign-in failed.'));
       }
     } finally {
       setAuthBusy(false);
@@ -278,13 +391,19 @@ export function TemporaryStudentIntakeView({
   };
 
   const handleSwitchAccount = async () => {
+    setFormError(null);
     await signOut(auth);
     await handleGoogleSignIn();
   };
 
   const handleRegistrationSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (phase.kind !== 'ready_registration') return;
+    if (
+      phase.kind !== 'ready_registration' &&
+      phase.kind !== 'ready_onboarding_for_review'
+    ) {
+      return;
+    }
     setFormError(null);
 
     if (!mobile.trim() || mobile.trim().length < 10) {
@@ -292,33 +411,59 @@ export function TemporaryStudentIntakeView({
       return;
     }
 
+    const allowedGuides = Array.from(
+      new Set((phase.linkDoc.guideNames ?? []).map((g) => g.trim()).filter(Boolean))
+    );
+    const selectedGuide =
+      guideName && allowedGuides.includes(guideName.trim())
+        ? guideName.trim()
+        : 'None';
+
     setSubmitBusy(true);
     try {
       await updateDoc(
         doc(db, 'batches', phase.linkDoc.batchId, 'students', phase.student.id),
         {
           mobile: mobile.trim(),
-          projectTitle: projectTitle.trim(),
-          projectDomain: projectDomain.trim(),
-          guideName: guideName.trim(),
+          guideName: selectedGuide,
           registrationStatus: 'Registered',
           registeredAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         }
       );
 
-      setPhase({
-        kind: 'submitted',
-        title: 'Batch Registration Recorded',
-        subtitle: `Your verified Loyola profile for ${phase.linkDoc.batchName} is confirmed.`,
-        regNo: phase.student.regNo,
-        studentName: phase.student.name,
-      });
+      if (phase.kind === 'ready_onboarding_for_review') {
+        const updatedStudent: Student = {
+          ...phase.student,
+          mobile: mobile.trim(),
+          guideName: selectedGuide,
+          registrationStatus: 'Registered',
+        };
+        setPhase({
+          kind: 'ready_review',
+          linkDoc: phase.linkDoc,
+          student: updatedStudent,
+          review: phase.review,
+          priorSubmissions: phase.priorSubmissions,
+          priorReviews: phase.priorReviews,
+          existingSubmission: phase.existingSubmission,
+        });
+      } else {
+        setPhase({
+          kind: 'submitted',
+          title: 'Batch Registration Recorded',
+          subtitle: `Your verified Loyola profile for ${phase.linkDoc.batchName} is confirmed.`,
+          regNo: phase.student.regNo,
+          studentName: phase.student.name,
+        });
+      }
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `batches/${phase.linkDoc.batchId}/students/${phase.student.id}`
+      console.error('Student registration save error:', err);
+      setFormError(
+        formatFirebaseError(
+          err,
+          'Unable to save registration details right now. Please try again.'
+        )
       );
     } finally {
       setSubmitBusy(false);
@@ -355,6 +500,10 @@ export function TemporaryStudentIntakeView({
       return;
     }
 
+    const controller = new AbortController();
+    uploadControllersRef.current[fieldId]?.abort();
+    uploadControllersRef.current[fieldId] = controller;
+
     try {
       setUploadProgress((prev) => ({ ...prev, [fieldId]: 0 }));
       const { storagePath, downloadUrl } = await uploadReviewDocumentToServer({
@@ -362,6 +511,7 @@ export function TemporaryStudentIntakeView({
         batchId: phase.linkDoc.batchId,
         reviewId: phase.review.id,
         studentId: phase.student.id,
+        signal: controller.signal,
         onProgress: (pct) => {
           setUploadProgress((prev) => ({ ...prev, [fieldId]: pct }));
         },
@@ -382,23 +532,31 @@ export function TemporaryStudentIntakeView({
         ...prev.filter((item) => item.fieldId !== fieldId),
         fileMeta,
       ]);
-      setUploadProgress((prev) => {
-        const next = { ...prev };
-        delete next[fieldId];
-        return next;
-      });
+      setRevealUpload((prev) => ({ ...prev, [fieldId]: false }));
     } catch (err) {
-      setUploadProgress((prev) => {
-        const next = { ...prev };
-        delete next[fieldId];
-        return next;
-      });
       setFormError(
         err instanceof Error
-          ? `Upload failed: ${err.message}`
-          : 'Document upload failed. Verify server Supabase S3 storage secrets are configured.'
+          ? err.message
+          : 'Document upload failed. Check your connection and try again.'
       );
+    } finally {
+      delete uploadControllersRef.current[fieldId];
+      setUploadProgress((prev) => {
+        const next = { ...prev };
+        delete next[fieldId];
+        return next;
+      });
     }
+  };
+
+  const cancelFileUpload = (fieldId: string) => {
+    uploadControllersRef.current[fieldId]?.abort();
+    delete uploadControllersRef.current[fieldId];
+    setUploadProgress((prev) => {
+      const next = { ...prev };
+      delete next[fieldId];
+      return next;
+    });
   };
 
   const handleReviewSubmit = async (e: FormEvent) => {
@@ -462,6 +620,37 @@ export function TemporaryStudentIntakeView({
         });
       }
 
+      const syncedMeta = extractProjectMetadataFromAnswers(
+        phase.review.formFields,
+        answers
+      );
+      const studentMetaPatch: Record<string, unknown> = {};
+      if (
+        syncedMeta.projectTitle &&
+        syncedMeta.projectTitle !== phase.student.projectTitle
+      ) {
+        studentMetaPatch.projectTitle = syncedMeta.projectTitle;
+      }
+      if (
+        syncedMeta.projectDomain &&
+        syncedMeta.projectDomain !== phase.student.projectDomain
+      ) {
+        studentMetaPatch.projectDomain = syncedMeta.projectDomain;
+      }
+      if (Object.keys(studentMetaPatch).length > 0) {
+        try {
+          await updateDoc(
+            doc(db, 'batches', phase.linkDoc.batchId, 'students', phase.student.id),
+            {
+              ...studentMetaPatch,
+              updatedAt: serverTimestamp(),
+            }
+          );
+        } catch (syncErr) {
+          console.warn('Non-blocking student project metadata sync failed:', syncErr);
+        }
+      }
+
       setPhase({
         kind: 'submitted',
         title: `${phase.review.title} Submission Saved`,
@@ -470,10 +659,12 @@ export function TemporaryStudentIntakeView({
         studentName: phase.student.name,
       });
     } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.WRITE,
-        `batches/${phase.linkDoc.batchId}/submissions/${submissionId}`
+      console.error('Review submission save error:', err);
+      setFormError(
+        formatFirebaseError(
+          err,
+          'Unable to submit your review right now. Check your connection and try again.'
+        )
       );
     } finally {
       setSubmitBusy(false);
@@ -576,16 +767,26 @@ export function TemporaryStudentIntakeView({
           <ArrowLeft className="w-4 h-4" />
           <span>Portal Home</span>
         </button>
-        <span className="text-[12.5px] font-medium text-text-secondary">
-          Department of Data Science · Loyola College
+        <span className="text-[12.5px] font-semibold tracking-[0.04em] uppercase text-text-secondary">
+          LOYOLA PEMP · Data Science
         </span>
       </header>
 
       <main className="flex-1 flex items-start justify-center px-4 py-8 sm:py-12">
-        <div className="w-full max-w-2xl">
+        <div className="w-full max-w-2xl flex flex-col gap-4">
+          {!isOnline && (
+            <div
+              role="status"
+              className="rounded-[14px] bg-warning/15 border border-warning/35 px-4 py-3 flex items-center gap-2.5 text-[13px] text-warning"
+            >
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>You are offline. Reconnect before uploading files or submitting.</span>
+            </div>
+          )}
+
           {phase.kind === 'loading' && (
-            <div className="apple-card rounded-[22px] p-8 flex items-center justify-center gap-3">
-              <Loader2 className="w-5 h-5 text-[#0A84FF] motion-safe:animate-spin" />
+            <div className="apple-card rounded-[22px] p-8 flex flex-col items-center justify-center gap-4">
+              <LoaderOne />
               <span className="text-[14px] text-text-secondary">
                 Verifying temporary submission window...
               </span>
@@ -607,7 +808,17 @@ export function TemporaryStudentIntakeView({
                   </p>
                 </div>
               </div>
-              <div className="flex justify-end pt-2">
+              <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+                {phase.canRetry && (
+                  <button
+                    type="button"
+                    onClick={() => void resolveLinkSession()}
+                    className="apple-btn-primary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Retry Connection</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onExit}
@@ -682,19 +893,19 @@ export function TemporaryStudentIntakeView({
             </div>
           )}
 
-          {phase.kind === 'ready_registration' && (
-            <form
-              onSubmit={(e) => void handleRegistrationSubmit(e)}
-              className="apple-card rounded-[22px] p-6 sm:p-8 flex flex-col gap-6"
-            >
+          {phase.kind === 'already_registered' && (
+            <div className="apple-card rounded-[22px] p-6 sm:p-8 flex flex-col gap-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
-                <div>
-                  <span className="text-[12px] font-medium text-[#0A84FF]">
-                    {phase.linkDoc.batchName} · Student Registration
-                  </span>
-                  <h1 className="text-[22px] font-semibold text-on-surface mt-1">
-                    Confirm Student & Project Details
-                  </h1>
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-6 h-6 text-success shrink-0 mt-0.5" />
+                  <div>
+                    <h1 className="text-[20px] font-semibold text-on-surface">
+                      Batch Registration Already Verified
+                    </h1>
+                    <p className="text-[13.5px] text-text-secondary mt-0.5">
+                      Your profile for {phase.linkDoc.batchName} is locked and ready for upcoming reviews.
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -706,107 +917,170 @@ export function TemporaryStudentIntakeView({
                 </button>
               </div>
 
-              {/* Locked Identity Fields */}
-              <div className="apple-surface-inset rounded-[14px] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-medium text-text-secondary flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>Department Reg. No. (Locked)</span>
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={displayRegNo(phase.student.regNo)}
-                    className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] font-mono text-on-surface cursor-not-allowed"
-                  />
+              <div className="apple-surface-inset rounded-[14px] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Department Reg. No.</span>
+                  <span className="font-mono text-on-surface font-medium">
+                    {displayRegNo(phase.student.regNo)}
+                  </span>
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[12px] font-medium text-text-secondary flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>Student Name (Locked)</span>
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={phase.student.name}
-                    className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] text-on-surface cursor-not-allowed"
-                  />
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Student Name</span>
+                  <span className="text-on-surface font-medium">{phase.student.name}</span>
                 </div>
-                <div className="sm:col-span-2 flex flex-col gap-1">
-                  <span className="text-[11.5px] text-text-secondary">
-                    Verified Email: <span className="font-mono text-on-surface">{phase.student.email}</span> · Spelling corrections can only be made by the Department Admin.
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Mobile Number</span>
+                  <span className="font-mono text-on-surface">{phase.student.mobile || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Assigned Guide</span>
+                  <span className="text-on-surface font-medium">
+                    {phase.student.guideName || 'None'}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-medium text-on-surface">
-                    Mobile Number *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={mobile}
-                    onChange={(e) => setMobile(e.target.value)}
-                    placeholder="e.g., 9876543210"
-                    className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-medium text-on-surface">
-                    Project Guide / Mentor
-                  </label>
-                  <input
-                    type="text"
-                    value={guideName}
-                    onChange={(e) => setGuideName(e.target.value)}
-                    placeholder="e.g., Dr. Kavitha S"
-                    className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex flex-col gap-1.5">
-                  <label className="text-[13px] font-medium text-on-surface">
-                    Proposed Project Title
-                  </label>
-                  <input
-                    type="text"
-                    value={projectTitle}
-                    onChange={(e) => setProjectTitle(e.target.value)}
-                    placeholder="Enter working project title"
-                    className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex flex-col gap-1.5">
-                  <label className="text-[13px] font-medium text-on-surface">
-                    Project Domain / Specialization
-                  </label>
-                  <input
-                    type="text"
-                    value={projectDomain}
-                    onChange={(e) => setProjectDomain(e.target.value)}
-                    placeholder="e.g., Machine Learning, NLP, Computer Vision"
-                    className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-                  />
-                </div>
+              <p className="text-[12.5px] text-text-secondary">
+                Need to update your mobile number or guide? Contact the Department Admin.
+              </p>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-medium"
+                >
+                  Return to Portal Home
+                </button>
               </div>
-
-              {formError && (
-                <div className="rounded-[12px] bg-danger/10 border border-danger/30 p-3.5 text-[13px] text-danger">
-                  {formError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitBusy}
-                className="apple-btn-primary min-h-[46px] px-5 rounded-[12px] text-[14px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {submitBusy && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
-                <span>Complete Batch Registration</span>
-              </button>
-            </form>
+            </div>
           )}
+
+          {(phase.kind === 'ready_registration' ||
+            phase.kind === 'ready_onboarding_for_review') && (() => {
+            const guideOptions = Array.from(
+              new Set((phase.linkDoc.guideNames ?? []).map((g) => g.trim()).filter(Boolean))
+            );
+            const isReviewStep = phase.kind === 'ready_onboarding_for_review';
+            return (
+              <form
+                onSubmit={(e) => void handleRegistrationSubmit(e)}
+                className="apple-card rounded-[22px] p-6 sm:p-8 flex flex-col gap-6"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
+                  <div>
+                    <span className="text-[12px] font-medium text-[#0A84FF]">
+                      {phase.linkDoc.batchName}
+                      {isReviewStep
+                        ? ` · Step 1 of 2: Profile Verification → ${phase.review.title}`
+                        : ' · Student Registration'}
+                    </span>
+                    <h1 className="text-[22px] font-semibold text-on-surface mt-1">
+                      Confirm Student Profile
+                    </h1>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchAccount()}
+                    className="inline-flex items-center gap-1.5 text-[12.5px] text-text-secondary hover:text-on-surface"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Switch Account</span>
+                  </button>
+                </div>
+
+                {/* Locked Identity Fields */}
+                <div className="apple-surface-inset rounded-[14px] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[12px] font-medium text-text-secondary flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[#0A84FF]" />
+                      <span>Department Reg. No. (Locked)</span>
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={displayRegNo(phase.student.regNo)}
+                      className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] font-mono text-on-surface cursor-not-allowed"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[12px] font-medium text-text-secondary flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[#0A84FF]" />
+                      <span>Student Name (Locked)</span>
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={phase.student.name}
+                      className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] text-on-surface cursor-not-allowed"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex flex-col gap-1">
+                    <span className="text-[11.5px] text-text-secondary">
+                      Verified Email: <span className="font-mono text-on-surface">{phase.student.email}</span> · Spelling corrections can only be made by the Department Admin.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-medium text-on-surface">
+                      Mobile Number *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={mobile}
+                      onChange={(e) => setMobile(e.target.value)}
+                      placeholder="e.g., 9876543210"
+                      className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-medium text-on-surface">
+                      Project Guide / Mentor
+                    </label>
+                    <select
+                      value={guideOptions.includes(guideName) ? guideName : 'None'}
+                      onChange={(e) => setGuideName(e.target.value)}
+                      className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
+                    >
+                      <option value="None">None</option>
+                      {guideOptions.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-text-secondary">
+                      {guideOptions.length === 0
+                        ? 'No staff assigned to this batch yet — assigned to None. Admin can update later.'
+                        : 'Select your assigned faculty guide or leave as None.'}
+                    </span>
+                  </div>
+                </div>
+
+                {formError && (
+                  <div className="rounded-[12px] bg-danger/10 border border-danger/30 p-3.5 text-[13px] text-danger">
+                    {formError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitBusy}
+                  className="apple-btn-primary min-h-[46px] px-5 rounded-[12px] text-[14px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {submitBusy && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+                  <span>
+                    {isReviewStep
+                      ? `Verify Profile & Continue to ${phase.review.title}`
+                      : 'Complete Batch Registration'}
+                  </span>
+                </button>
+              </form>
+            );
+          })()}
 
           {phase.kind === 'ready_review' && (
             <form
@@ -862,6 +1136,15 @@ export function TemporaryStudentIntakeView({
                     value={phase.student.name}
                     className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] text-on-surface cursor-not-allowed"
                   />
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-secondary">
+                  <span>
+                    Assigned Guide:{' '}
+                    <strong className="text-on-surface">
+                      {phase.student.guideName || 'None'}
+                    </strong>
+                  </span>
+                  <span className="font-mono">{phase.student.email}</span>
                 </div>
               </div>
 
@@ -1056,33 +1339,67 @@ export function TemporaryStudentIntakeView({
                               </button>
                             </div>
                           </div>
+                        ) : pct !== undefined ? (
+                          <div className="rounded-[14px] border border-[#0A84FF]/35 bg-black/30 p-5 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Loader2 className="w-5 h-5 text-[#0A84FF] motion-safe:animate-spin shrink-0" />
+                              <div className="min-w-0">
+                                <span className="block text-[13.5px] font-medium text-on-surface">
+                                  Uploading document... {pct}%
+                                </span>
+                                <span className="block text-[12px] text-text-secondary">
+                                  Keep this tab open until upload finishes
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => cancelFileUpload(field.id)}
+                              className="apple-btn-secondary min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium inline-flex items-center gap-1 shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Cancel</span>
+                            </button>
+                          </div>
                         ) : (
-                          <label className="cursor-pointer rounded-[14px] border border-dashed border-white/[0.18] hover:border-[#0A84FF]/60 bg-black/30 p-5 flex flex-col items-center justify-center gap-2 text-center transition-colors">
-                            <UploadCloud className="w-6 h-6 text-[#0A84FF]" />
-                            <span className="text-[13.5px] font-medium text-on-surface">
-                              {pct !== undefined
-                                ? `Uploading... ${pct}%`
-                                : `Click to upload (${formats.join(', ').toUpperCase()})`}
-                            </span>
-                            <span className="text-[12px] text-text-secondary">
-                              Max size {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)} MB
-                            </span>
-                            <input
-                              type="file"
-                              accept={UPLOAD_FORMAT_ACCEPT_STRING}
-                              className="sr-only"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0] ?? null;
-                                void handleFileUpload(
-                                  field.id,
-                                  field.label,
-                                  formats,
-                                  Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB),
-                                  file
-                                );
-                              }}
-                            />
-                          </label>
+                          <div className="flex flex-col gap-2">
+                            <label className="cursor-pointer rounded-[14px] border border-dashed border-white/[0.18] hover:border-[#0A84FF]/60 bg-black/30 p-5 flex flex-col items-center justify-center gap-2 text-center transition-colors">
+                              <UploadCloud className="w-6 h-6 text-[#0A84FF]" />
+                              <span className="text-[13.5px] font-medium text-on-surface">
+                                {`Click to upload (${formats.join(', ').toUpperCase()})`}
+                              </span>
+                              <span className="text-[12px] text-text-secondary">
+                                Max size {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)} MB
+                              </span>
+                              <input
+                                type="file"
+                                accept={UPLOAD_FORMAT_ACCEPT_STRING}
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0] ?? null;
+                                  e.currentTarget.value = '';
+                                  void handleFileUpload(
+                                    field.id,
+                                    field.label,
+                                    formats,
+                                    Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB),
+                                    file
+                                  );
+                                }}
+                              />
+                            </label>
+                            {priorFile && revealUpload[field.id] && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealUpload((prev) => ({ ...prev, [field.id]: false }))
+                                }
+                                className="self-end text-[12px] text-text-secondary hover:text-on-surface"
+                              >
+                                Cancel Replace (keep {priorFile.file?.fileName})
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     );

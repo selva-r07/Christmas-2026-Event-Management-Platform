@@ -10,8 +10,10 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 import { DEFAULT_MARKING_SCHEME } from '../data/defaults';
+import { formatFirebaseError } from '../firebase';
 import { MarkingCriterionDef } from '../types/portal';
 import { computeMarkingSchemeTotal, createRandomToken } from '../utils/scoring';
 
@@ -123,6 +125,8 @@ export function MarkingSchemesView() {
         })),
       });
       setDirty(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save marking scheme.'), 'warning');
     } finally {
       setSaving(false);
     }
@@ -133,14 +137,20 @@ export function MarkingSchemesView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[12.5px] font-medium text-[#0A84FF]">
-            {activeBatch.name} · Criterion-Wise Rubric Configuration
+          <AnimatedBackButton
+            label={`Back to ${activeBatch.name}`}
+            compactLabel="Back"
+            onClick={() => navigate('batch-overview')}
+            className="mb-2 min-h-[36px] px-3 text-[12.5px]"
+          />
+          <span className="block text-[12.5px] font-medium text-[#0A84FF]">
+            {activeBatch.name} · Rubric Configuration
           </span>
           <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
             Marking Schemes
           </h1>
           <p className="text-[13.5px] text-text-secondary">
-            Configure custom evaluation criteria and maximum marks per review. Active faculty scores are averaged per student against this total.
+            Configure evaluation criteria and maximum marks per review.
           </p>
         </div>
 

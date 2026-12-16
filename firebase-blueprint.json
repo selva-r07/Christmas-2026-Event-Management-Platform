@@ -247,6 +247,15 @@
           "type": "string",
           "maxLength": 64
         },
+        "activeQrReviewId": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Currently active review ID served by the single batch QR, or empty string for Registration Only."
+        },
+        "activeGuideNames": {
+          "type": "array",
+          "description": "Bounded list (max 7) of active staff display names for the student Guide dropdown without exposing staff PII."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -665,6 +674,10 @@
         },
         "isOpen": {
           "type": "boolean"
+        },
+        "guideNames": {
+          "type": "array",
+          "description": "Bounded list (max 7) of active staff display names synced for the batch QR."
         },
         "expiresAtIso": {
           "type": "string",

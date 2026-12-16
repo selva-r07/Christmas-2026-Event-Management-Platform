@@ -9,6 +9,10 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
+import { HaloPolishedNotification } from '../components/ui/halo-notification';
+import { LoaderOne } from '../components/ui/unique-loader-components';
 import { usePortal } from '../context/PortalContext';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -16,11 +20,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export function AdminSettingsView() {
   const {
     firebaseUser,
+    activeBatch,
     adminEmail,
     pendingAdminInviteEmail,
     adminAccessLoading,
     sendAdminInvite,
     cancelAdminInvite,
+    goBack,
   } = usePortal();
 
   const [inviteEmail, setInviteEmail] = useState('');
@@ -51,7 +57,7 @@ export function AdminSettingsView() {
       await sendAdminInvite(email);
       setInviteEmail('');
       setNotice(
-        `Invitation recorded for ${email}. They become the only admin the moment they sign in with Google.`
+        `Invitation saved for ${email}. They become the sole admin when they sign in with Google.`
       );
     } catch (err) {
       setError(
@@ -68,7 +74,7 @@ export function AdminSettingsView() {
     setCancelling(true);
     try {
       await cancelAdminInvite();
-      setNotice('Pending invitation cancelled. Nothing changed.');
+      setNotice('Pending invitation cancelled.');
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to cancel the invitation. Try again.'
@@ -79,112 +85,99 @@ export function AdminSettingsView() {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
-      <div>
-        <span className="text-[12.5px] font-medium text-[#0A84FF]">
-          Department · Access Control
-        </span>
-        <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
-          Admin Access
-        </h1>
-        <p className="text-[13.5px] text-text-secondary max-w-2xl">
-          There is one admin at a time. To hand over the admin seat, invite a Google account —
-          once they sign in with Google they become the only admin and your account loses admin
-          access.
-        </p>
+    <div className="w-full max-w-4xl mx-auto flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="text-[12.5px] font-medium text-[#0A84FF]">
+            Access Control
+          </span>
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
+            Admin Settings
+          </h1>
+          <p className="text-[13.5px] text-text-secondary max-w-2xl">
+            Manage the active administrator account and transfer admin access.
+          </p>
+        </div>
+
+        <AnimatedBackButton
+          label={`Back to ${activeBatch ? activeBatch.name : 'All Batches'}`}
+          compactLabel="Back"
+          onClick={goBack}
+          className="min-h-[38px] px-3.5 text-[13px]"
+        />
       </div>
 
       {/* Current single admin */}
       <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#0A84FF]" />
-          <h2 className="text-[16px] font-semibold text-on-surface">Current Admin</h2>
-          <span className="ml-1 inline-flex items-center gap-1 rounded-[6px] bg-[#0A84FF]/10 border border-[#0A84FF]/25 px-2 py-0.5 text-[10.5px] font-semibold text-[#0A84FF]">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#0A84FF]" />
+            <h2 className="text-[16px] font-semibold text-on-surface">Current Admin</h2>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-[6px] bg-[#0A84FF]/10 border border-[#0A84FF]/25 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0A84FF]">
             <Lock className="w-3 h-3" />
-            ONLY ADMIN
+            SINGLE SEAT
           </span>
         </div>
-        <p className="text-[13px] text-text-secondary">
-          This is the single Google account allowed to enter the admin space. Any other account
-          that tries to sign in through the admin login is rejected. The staff login of a batch
-          only works while this admin is active.
-        </p>
-        <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5 font-mono text-[13px] text-on-surface truncate">
-          {adminAccessLoading ? '…' : adminEmail}
-        </div>
-      </section>
 
-      {/* Verification */}
-      <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#0A84FF]" />
-          <h2 className="text-[16px] font-semibold text-on-surface">Verify Admin Identity</h2>
-        </div>
-        <p className="text-[12.5px] text-text-secondary">
-          Admin access is checked against your verified Google identity, not a sign-in button or a
-          local flag. These are the two values the portal compares.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5">
             <span className="block text-[11px] uppercase tracking-wide text-text-secondary">
-              Signed in with Google
+              Authorized Admin
             </span>
-            <span className="block font-mono text-[12.5px] text-on-surface truncate">
+            <span className="block font-mono text-[13px] text-on-surface truncate mt-0.5">
+              {adminAccessLoading ? '…' : adminEmail}
+            </span>
+          </div>
+          <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5">
+            <span className="block text-[11px] uppercase tracking-wide text-text-secondary">
+              Signed In As
+            </span>
+            <span className="block font-mono text-[13px] text-on-surface truncate mt-0.5">
               {signedInEmail || '—'}
             </span>
           </div>
-          <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5">
-            <span className="block text-[11px] uppercase tracking-wide text-text-secondary">
-              Admin in security rules
-            </span>
-            <span className="block font-mono text-[12.5px] text-on-surface truncate">
-              {adminAccessLoading ? '…' : currentAdminEmail}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div
+            className={`text-[12.5px] inline-flex items-center gap-1.5 ${
+              isCurrentAdmin ? 'text-success' : 'text-warning'
+            }`}
+          >
+            {isCurrentAdmin ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {isCurrentAdmin ? 'Verified admin session' : 'Read-only session'}
             </span>
           </div>
-        </div>
-        <div
-          className={`text-[12.5px] inline-flex items-center gap-1.5 ${
-            isCurrentAdmin ? 'text-success' : 'text-warning'
-          }`}
-        >
-          {isCurrentAdmin ? (
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          )}
-          <span>
-            {isCurrentAdmin
-              ? 'Verified: you are the single admin.'
-              : 'Not the current admin — this page is read-only.'}
-          </span>
-        </div>
-        <div className="text-[12px] text-text-secondary">
-          Pending invitation:{' '}
-          <span className="font-mono text-on-surface">
-            {pendingAdminInviteEmail || 'none'}
-          </span>
+          <div className="text-[12px] text-text-secondary">
+            Pending invite:{' '}
+            <span className="font-mono text-on-surface">
+              {pendingAdminInviteEmail || 'None'}
+            </span>
+          </div>
         </div>
       </section>
 
       {/* Transfer / invite */}
       <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Send className="w-4 h-4 text-[#0A84FF]" />
-            <div>
-              <h2 className="text-[16px] font-semibold text-on-surface">Transfer Admin Seat</h2>
-              <p className="text-[12.5px] text-text-secondary">
-                Invite the next admin with a valid Google email address. Only that exact Google
-                account can accept the seat.
-              </p>
-            </div>
+        <div className="flex items-start gap-2.5">
+          <Send className="w-4 h-4 text-[#0A84FF] shrink-0 mt-1" />
+          <div>
+            <h2 className="text-[16px] font-semibold text-on-surface">Transfer Admin Seat</h2>
+            <p className="text-[12.5px] text-text-secondary">
+              Once the invited Google account signs in as Admin, your admin access transfers immediately.
+            </p>
           </div>
         </div>
 
         {adminAccessLoading ? (
-          <div className="apple-surface-inset rounded-[14px] p-6 flex items-center justify-center gap-2 text-[13px] text-text-secondary">
-            <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-            <span>Loading admin access…</span>
+          <div className="apple-surface-inset rounded-[14px] p-6 flex items-center justify-center">
+            <LoaderOne />
           </div>
         ) : !isCurrentAdmin ? (
           <p className="text-[12.5px] text-warning inline-flex items-center gap-1.5">
@@ -192,16 +185,16 @@ export function AdminSettingsView() {
             Only the current admin can transfer the admin seat.
           </p>
         ) : pendingAdminInviteEmail ? (
-          <div className="apple-surface-inset rounded-[14px] px-3.5 py-3.5 flex flex-col gap-3 border border-[#0A84FF]/25">
-            <div className="flex items-start justify-between gap-3">
-              <span className="min-w-0 inline-flex items-center gap-2">
+          <div className="apple-surface-inset rounded-[14px] px-4 py-3.5 flex flex-col gap-3 border border-[#0A84FF]/25">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span className="min-w-0 inline-flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#0A84FF] shrink-0" />
                 <span className="min-w-0">
                   <span className="block font-mono text-[13.5px] text-on-surface truncate">
                     {pendingAdminInviteEmail}
                   </span>
                   <span className="block text-[11.5px] text-text-secondary">
-                    Invited · waiting for their Google sign-in
+                    Waiting for Google sign-in
                   </span>
                 </span>
               </span>
@@ -209,26 +202,20 @@ export function AdminSettingsView() {
                 type="button"
                 onClick={() => void handleCancelInvite()}
                 disabled={cancelling}
-                className="apple-btn-secondary min-h-[38px] px-3.5 rounded-[10px] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-40"
+                className="apple-btn-secondary min-h-[40px] px-3.5 rounded-[10px] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-40"
               >
                 {cancelling ? (
                   <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />
                 ) : (
                   <Trash2 className="w-3.5 h-3.5" />
                 )}
-                <span>Cancel Invitation</span>
+                <span>Cancel Invite</span>
               </button>
             </div>
-            <p className="text-[12.5px] text-text-secondary">
-              The moment{' '}
-              <span className="font-mono text-on-surface">{pendingAdminInviteEmail}</span> signs in
-              with Google, they become the only admin and your account loses admin access
-              immediately.
-            </p>
           </div>
         ) : (
           <form onSubmit={(e) => void handleSendInvite(e)} className="flex flex-col gap-3">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
               <input
                 type="email"
                 value={inviteEmail}
@@ -236,7 +223,7 @@ export function AdminSettingsView() {
                 placeholder="new.admin@gmail.com"
                 autoComplete="off"
                 spellCheck={false}
-                className="flex-1 w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] font-mono text-on-surface"
+                className="flex-1 w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] font-mono text-on-surface min-h-[42px]"
               />
               <button
                 type="submit"
@@ -251,45 +238,35 @@ export function AdminSettingsView() {
                 <span>Send Admin Invite</span>
               </button>
             </div>
-            <p className="text-[12px] text-text-secondary">
-              No email is sent from the portal — the invitation is recorded securely against that
-              email address. Tell the person to sign in through the Admin login with this exact
-              Google account.
-            </p>
           </form>
         )}
 
-        {error && (
-          <div className="rounded-[10px] bg-danger/10 border border-danger/30 p-3 text-[12.5px] text-danger">
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div className="rounded-[10px] bg-success/10 border border-success/30 p-3 text-[12.5px] text-success inline-flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{notice}</span>
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-[16px] bg-[#0A84FF]/[0.06] border border-[#0A84FF]/20 p-4 text-[12.5px] text-text-secondary flex flex-col gap-1.5">
-        <span className="font-semibold text-on-surface">How this works</span>
-        <span>
-          The single admin email lives in Firestore at{' '}
-          <code className="font-mono">adminSettings/access</code> and is enforced by security rules
-          on every read and write — not just hidden in the UI.
-        </span>
-        <span>
-          An invited account becomes admin only by signing in with the exact invited Google
-          address. Once accepted, the previous admin is locked out instantly.
-        </span>
-        <span>
-          Staff sign-in still works only for the staff the admin assigned to a batch, and only
-          while that admin is active.
-        </span>
-        <span>
-          Signed in as <span className="font-mono">{firebaseUser?.email ?? '—'}</span>.
-        </span>
+        <AnimatePresence mode="wait">
+          {error && (
+            <HaloPolishedNotification
+              key={`err_${error}`}
+              rimVariant="destructive"
+              politeness="alert"
+              slideFrom="top"
+              leadingIcon={<AlertTriangle className="w-4 h-4 text-[#fb7185]" />}
+              title="Unable to Update Invite"
+              description={error}
+              onDismiss={() => setError(null)}
+            />
+          )}
+          {notice && !error && (
+            <HaloPolishedNotification
+              key={`notice_${notice}`}
+              rimVariant="success"
+              politeness="status"
+              slideFrom="top"
+              leadingIcon={<CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+              title="Invitation Updated"
+              description={notice}
+              onDismiss={() => setNotice(null)}
+            />
+          )}
+        </AnimatePresence>
       </section>
     </div>
   );

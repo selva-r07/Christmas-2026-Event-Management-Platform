@@ -178,6 +178,11 @@ export function ShaderRibbonCanvas({ reducedMotion }: ShaderRibbonCanvasProps) {
 
     let rafId = 0;
     let disposed = false;
+    let contextLost = false;
+    let isVisible = !document.hidden;
+    let isIntersecting = true;
+    let elapsedSec = 0;
+    let lastTickMs = performance.now();
 
     const gl =
       (canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false }) as
@@ -243,8 +248,7 @@ export function ShaderRibbonCanvas({ reducedMotion }: ShaderRibbonCanvasProps) {
     };
 
     const renderFrame = (timeSec: number) => {
-      syncSize();
-      if (gl && program) {
+      if (gl && program && !contextLost) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -256,31 +260,91 @@ export function ShaderRibbonCanvas({ reducedMotion }: ShaderRibbonCanvasProps) {
       }
     };
 
-    const startTime = performance.now();
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
 
+    const tick = (now: number) => {
+      if (disposed || reducedMotion || !isVisible || !isIntersecting || contextLost) {
+        rafId = 0;
+        return;
+      }
+      const deltaSec = Math.min(0.1, Math.max(0, (now - lastTickMs) * 0.001));
+      lastTickMs = now;
+      elapsedSec += deltaSec;
+      renderFrame(elapsedSec);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const startLoop = () => {
+      if (disposed || reducedMotion || !isVisible || !isIntersecting || contextLost || rafId) {
+        return;
+      }
+      lastTickMs = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    syncSize();
     if (reducedMotion) {
       renderFrame(2.4);
     } else {
-      const tick = (now: number) => {
-        if (disposed) return;
-        const elapsed = (now - startTime) * 0.001;
-        renderFrame(elapsed);
-        rafId = window.requestAnimationFrame(tick);
-      };
-      rafId = window.requestAnimationFrame(tick);
+      startLoop();
     }
 
-    const observer = new ResizeObserver(() => {
+    const resizeObserver = new ResizeObserver(() => {
+      syncSize();
       if (reducedMotion) {
         renderFrame(2.4);
       }
     });
-    observer.observe(canvas);
+    resizeObserver.observe(canvas);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              isIntersecting = entry ? entry.isIntersecting : true;
+              if (isIntersecting) startLoop();
+              else stopLoop();
+            },
+            { threshold: 0.01 }
+          )
+        : null;
+    intersectionObserver?.observe(canvas);
+
+    const onVisibilityChange = () => {
+      isVisible = !document.hidden;
+      if (isVisible) startLoop();
+      else stopLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      stopLoop();
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+      syncSize();
+      if (reducedMotion) renderFrame(2.4);
+      else startLoop();
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
 
     return () => {
       disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      observer.disconnect();
+      stopLoop();
+      resizeObserver.disconnect();
+      intersectionObserver?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       if (gl && program) {
         if (buffer) gl.deleteBuffer(buffer);
         gl.deleteProgram(program);

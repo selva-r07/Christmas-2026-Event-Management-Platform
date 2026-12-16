@@ -8,9 +8,12 @@ import React, {
   useState,
 } from 'react';
 import {
+  AuthError,
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -40,8 +43,10 @@ import {
   OperationType,
   auth,
   db,
+  formatFirebaseError,
   googleProvider,
   handleFirestoreError,
+  isOfflineError,
 } from '../firebase';
 import {
   AuditActionType,
@@ -72,16 +77,52 @@ import {
 import { ImportedStudentDraft } from '../utils/studentImport';
 import { isValidRegNo, normalizeRegNo, REG_NO_ERROR } from '../utils/regNo';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+  variant?: 'primary' | 'secondary' | 'danger';
+}
+
+export interface ToastOptions {
+  description?: string;
+  actions?: ToastAction[];
+  durationMs?: number;
+}
+
 export interface ToastState {
   id: number;
   message: string;
   tone: 'success' | 'warning' | 'info';
+  description?: string;
+  actions?: ToastAction[];
 }
+
+export interface NavigateOptions {
+  batchId?: string | null;
+  studentId?: string | null;
+  reviewId?: string | null;
+}
+
+interface ToastContextValue {
+  toast: ToastState | null;
+  showToast: (
+    message: string,
+    tone?: 'success' | 'warning' | 'info',
+    options?: ToastOptions
+  ) => void;
+  dismissToast: () => void;
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+const ADMIN_LEASE_MS = 3.5 * 60 * 1000;
+const LOGIN_INTENT_STORAGE_KEY = 'pemp_login_intent';
 
 interface PortalContextValue {
   firebaseUser: User | null;
   authLoading: boolean;
   authReady: boolean;
+  isOnline: boolean;
   authRole: AuthRole;
   isAdminAccount: boolean;
   /** The single current admin's email (adminSettings/access, mirrored in rules). */
@@ -117,14 +158,18 @@ interface PortalContextValue {
   batchDataLoading: boolean;
 
   activeView: ViewId;
-  navigate: (view: ViewId) => void;
+  navigate: (view: ViewId, options?: NavigateOptions) => void;
+  goBack: () => void;
   selectedReviewId: string | null;
   setSelectedReviewId: (reviewId: string | null) => void;
   selectedStudentId: string | null;
   setSelectedStudentId: (studentId: string | null) => void;
 
-  toast: ToastState | null;
-  showToast: (message: string, tone?: 'success' | 'warning' | 'info') => void;
+  showToast: (
+    message: string,
+    tone?: 'success' | 'warning' | 'info',
+    options?: ToastOptions
+  ) => void;
   dismissToast: () => void;
 
   // Batch Actions
@@ -150,7 +195,16 @@ interface PortalContextValue {
   toggleBatchEvaluationOpen: (batchId: string, isOpen: boolean) => Promise<void>;
   toggleBatchAdminSession: (batchId: string, isActive: boolean) => Promise<void>;
 
-  // Link Toggles (ON/OFF)
+  // Unified Single Batch QR & Link Configuration
+  configureBatchQrLink: (
+    batchId: string,
+    config: {
+      isOpen: boolean;
+      mode: 'registration' | 'review';
+      reviewId?: string;
+      regenerateToken?: boolean;
+    }
+  ) => Promise<void>;
   toggleBatchRegistrationLink: (
     batchId: string,
     isOpen: boolean,
@@ -271,9 +325,101 @@ interface PortalContextValue {
 
 const PortalContext = createContext<PortalContextValue | null>(null);
 
-export function PortalProvider({ children }: { children: React.ReactNode }) {
+function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      tone: 'success' | 'warning' | 'info' = 'info',
+      options?: ToastOptions
+    ) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({
+        id: Date.now(),
+        message,
+        tone,
+        description: options?.description,
+        actions: options?.actions,
+      });
+      const timeoutMs =
+        options?.durationMs ?? (options?.actions?.length ? 8000 : 4200);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), timeoutMs);
+    },
+    []
+  );
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const value = useMemo(
+    () => ({ toast, showToast, dismissToast }),
+    [toast, showToast, dismissToast]
+  );
+
+  return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>;
+}
+
+export function useToast(): ToastContextValue {
+  const ctx = useContext(ToastContext);
+  if (!ctx) {
+    throw new Error('useToast must be used inside PortalProvider');
+  }
+  return ctx;
+}
+
+async function commitDocDeletesInChunks(
+  refs: Array<ReturnType<typeof doc>>,
+  trailingUpdate?: { ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+) {
+  const chunkSize = 400;
+  if (refs.length === 0) {
+    if (trailingUpdate) {
+      await updateDoc(trailingUpdate.ref, trailingUpdate.data);
+    }
+    return;
+  }
+  for (let i = 0; i < refs.length; i += chunkSize) {
+    const chunk = refs.slice(i, i + chunkSize);
+    const wb = writeBatch(db);
+    chunk.forEach((r) => wb.delete(r));
+    if (i + chunkSize >= refs.length && trailingUpdate) {
+      wb.update(trailingUpdate.ref, trailingUpdate.data);
+    }
+    await wb.commit();
+  }
+}
+
+async function deleteSubcollectionInChunks(batchId: string, subcollectionName: string) {
+  while (true) {
+    const snap = await getDocs(
+      query(collection(db, 'batches', batchId, subcollectionName), limit(400))
+    );
+    if (snap.empty) break;
+    const wb = writeBatch(db);
+    snap.docs.forEach((d) => wb.delete(d.ref));
+    await wb.commit();
+    if (snap.size < 400) break;
+  }
+}
+
+function PortalProviderInner({ children }: { children: React.ReactNode }) {
+  const { showToast, dismissToast } = useToast();
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
+  const wasOfflineRef = useRef(false);
   const [isAdminAccount, setIsAdminAccount] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string>(PRIMARY_ADMIN_EMAIL.toLowerCase());
   const [pendingAdminInviteEmail, setPendingAdminInviteEmail] = useState('');
@@ -302,27 +448,82 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [batchDataLoading, setBatchDataLoading] = useState(false);
 
   const [activeView, setActiveView] = useState<ViewId>('universal-board');
-  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [previousView, setPreviousView] = useState<ViewId | null>(null);
+  const [selectedReviewId, setSelectedReviewIdState] = useState<string | null>(null);
+  const [selectedStudentId, setSelectedStudentIdState] = useState<string | null>(null);
 
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const activeBatchIdRef = useRef<string | null>(activeBatchId);
+  const selectedReviewIdRef = useRef<string | null>(selectedReviewId);
+  const selectedStudentIdRef = useRef<string | null>(selectedStudentId);
+  const activeViewRef = useRef<ViewId>(activeView);
+  const portalHistoryDepthRef = useRef<number>(0);
+  const isRestoringHistoryRef = useRef<boolean>(false);
 
-  const showToast = useCallback(
-    (message: string, tone: 'success' | 'warning' | 'info' = 'info') => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-      setToast({ id: Date.now(), message, tone });
-      toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
-    },
-    []
-  );
+  activeBatchIdRef.current = activeBatchId;
+  selectedReviewIdRef.current = selectedReviewId;
+  selectedStudentIdRef.current = selectedStudentId;
+  activeViewRef.current = activeView;
 
-  const dismissToast = useCallback(() => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    setToast(null);
+  const setSelectedReviewId = useCallback((reviewId: string | null) => {
+    selectedReviewIdRef.current = reviewId;
+    setSelectedReviewIdState(reviewId);
+  }, []);
+
+  const setSelectedStudentId = useCallback((studentId: string | null) => {
+    selectedStudentIdRef.current = studentId;
+    setSelectedStudentIdState(studentId);
   }, []);
 
   const clearLoginError = useCallback(() => setLoginError(null), []);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        showToast('Connection restored', 'success');
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      wasOfflineRef.current = true;
+      showToast('You are offline — waiting for connection', 'warning');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [showToast]);
+
+  useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      const code = (err as AuthError)?.code ?? '';
+      if (code && code !== 'auth/popup-closed-by-user') {
+        setLoginError(formatFirebaseError(err, 'Google sign-in could not be completed.'));
+      }
+    });
+  }, []);
+
+  const reportListenerError = useCallback(
+    (err: unknown, path: string) => {
+      if (isOfflineError(err)) {
+        console.warn(`Firestore listener offline (${path}):`, err);
+        return;
+      }
+      console.error(
+        'Firestore Listener Error:',
+        JSON.stringify({
+          error: err instanceof Error ? err.message : String(err),
+          path,
+          userId: auth.currentUser?.uid ?? null,
+        })
+      );
+      showToast(formatFirebaseError(err, `Unable to sync ${path}`), 'warning');
+    },
+    [showToast]
+  );
 
   const writeAuditLog = useCallback(
     async (action: AuditActionType, batchId: string, reason: string, details: string) => {
@@ -389,7 +590,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
       setRoleChecked(false);
       const email = (user.email ?? '').trim().toLowerCase();
-      const intent = pendingIntentRef.current;
+      let storedIntent: 'admin' | 'faculty' | null = null;
+      try {
+        const raw = window.sessionStorage.getItem(LOGIN_INTENT_STORAGE_KEY);
+        if (raw === 'admin' || raw === 'faculty') storedIntent = raw;
+        window.sessionStorage.removeItem(LOGIN_INTENT_STORAGE_KEY);
+      } catch {
+        // ignore storage error
+      }
+      const intent = pendingIntentRef.current ?? storedIntent;
       pendingIntentRef.current = null;
 
       try {
@@ -424,7 +633,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               adminEmail: email,
               pendingInviteEmail: '',
               pendingInviteInvitedByEmail: '',
-              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+              adminSessionExpiresAt: new Date(Date.now() + ADMIN_LEASE_MS),
               updatedByEmail: email,
               updatedAt: serverTimestamp(),
             });
@@ -447,7 +656,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               adminEmail: email,
               pendingInviteEmail: '',
               pendingInviteInvitedByEmail: '',
-              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+              adminSessionExpiresAt: new Date(Date.now() + ADMIN_LEASE_MS),
               updatedByEmail: email,
               updatedAt: serverTimestamp(),
             });
@@ -475,7 +684,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         if (adminFlag) {
           try {
             await updateDoc(accessRef, {
-              adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+              adminSessionExpiresAt: new Date(Date.now() + ADMIN_LEASE_MS),
               updatedByEmail: email,
               updatedAt: serverTimestamp(),
             });
@@ -483,64 +692,76 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             console.warn('Unable to activate the admin session:', err);
             setIsAdminAccount(false);
             setStaffCandidateBatches([]);
-            setLoginError('Admin identity was verified, but the admin session could not be activated. Please retry.');
+            setLoginError(
+              isOfflineError(err)
+                ? 'You appear to be offline. Reconnect to activate the admin session.'
+                : 'Admin identity was verified, but the admin session could not be activated. Please retry.'
+            );
             return;
           }
 
-          try {
-            const adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
-            if (!adminDocSnap.exists()) {
-              await setDoc(doc(db, 'admins', user.uid), {
-                uid: user.uid,
-                email,
-                displayName: user.displayName || 'Department Admin',
-                createdAt: serverTimestamp(),
-              });
-            }
-          } catch (err) {
-            console.warn('Unable to write admin audit record:', err);
-          }
-        }
-
-        if (adminFlag) {
-          const configRef = doc(db, 'portalConfig', 'public');
-          const configSnap = await getDoc(configRef);
-          if (!configSnap.exists()) {
-            await setDoc(configRef, {
-              ...DEFAULT_PORTAL_CONFIG,
-              updatedAt: serverTimestamp(),
-            });
-          }
-
-          // Activate every batch for this admin session: staff sign-in is only
-          // permitted while the single admin is signed in and active.
-          try {
-            const myBatchesSnap = await getDocs(
-              query(collection(db, 'batches'), limit(200))
-            );
-            const inactiveBatches = myBatchesSnap.docs.filter(
-              (d) => (d.data() as Batch).adminSessionActive !== true
-            );
-            if (inactiveBatches.length > 0) {
-              const wb = writeBatch(db);
-              inactiveBatches.forEach((d) =>
-                wb.update(d.ref, {
-                  adminSessionActive: true,
-                  updatedAt: serverTimestamp(),
-                })
-              );
-              await wb.commit();
-            }
-          } catch (err) {
-            console.warn('Unable to activate admin batches on sign-in:', err);
-          }
+          await Promise.all([
+            (async () => {
+              try {
+                const adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
+                if (!adminDocSnap.exists()) {
+                  await setDoc(doc(db, 'admins', user.uid), {
+                    uid: user.uid,
+                    email,
+                    displayName: user.displayName || 'Department Admin',
+                    createdAt: serverTimestamp(),
+                  });
+                }
+              } catch (err) {
+                console.warn('Unable to write admin audit record:', err);
+              }
+            })(),
+            (async () => {
+              try {
+                const configRef = doc(db, 'portalConfig', 'public');
+                const configSnap = await getDoc(configRef);
+                if (!configSnap.exists()) {
+                  await setDoc(configRef, {
+                    ...DEFAULT_PORTAL_CONFIG,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              } catch (err) {
+                console.warn('Unable to initialize portal config:', err);
+              }
+            })(),
+            (async () => {
+              // Activate every batch for this admin session: staff sign-in is only
+              // permitted while the single admin is signed in and active.
+              try {
+                const myBatchesSnap = await getDocs(
+                  query(collection(db, 'batches'), limit(200))
+                );
+                const inactiveBatches = myBatchesSnap.docs.filter(
+                  (d) => (d.data() as Batch).adminSessionActive !== true
+                );
+                if (inactiveBatches.length > 0) {
+                  const wb = writeBatch(db);
+                  inactiveBatches.forEach((d) =>
+                    wb.update(d.ref, {
+                      adminSessionActive: true,
+                      updatedAt: serverTimestamp(),
+                    })
+                  );
+                  await wb.commit();
+                }
+              } catch (err) {
+                console.warn('Unable to activate admin batches on sign-in:', err);
+              }
+            })(),
+          ]);
 
           setIsAdminAccount(true);
           setStaffCandidateBatches([]);
           setWorkspaceRoleOverride('admin');
           setActiveView('universal-board');
           setActiveBatchId(null);
-          await writeAuditLog('sign_in', '', 'Admin signed in via Google', email);
+          void writeAuditLog('sign_in', '', 'Admin signed in via Google', email);
           return;
         }
 
@@ -571,7 +792,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           setIsAdminAccount(false);
           setStaffCandidateBatches([]);
           setLoginError(
-            `Signed in as ${email}. Your Batch Administrator is not currently signed in. Staff sign-in is only permitted while your Batch Admin is active.`
+            'Staff sign-in is paused while your Batch Administrator is inactive. Ask your administrator to enable Staff Login.'
           );
           return;
         }
@@ -581,12 +802,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           setStaffCandidateBatches([]);
           setLoginError(
             pendingInviteEmail && pendingInviteEmail === email
-              ? `Signed in as ${email}. A pending admin invitation is on this address, but the transfer could not be completed. Try again.`
+              ? 'Your pending admin invitation could not be completed right now. Please try signing in again.'
               : intent === 'admin'
                 ? adminAccessResolved
-                  ? `Signed in as ${email}. This account is not the portal admin. Only ${currentAdminEmail} can enter the admin space.`
-                  : `Signed in as ${email}. Admin access could not be verified. Check your connection or use the invited Google account.`
-                : `Signed in as ${email}. No batch staff profile matches this email address, or your Batch Administrator is not active.`
+                  ? 'This Google account does not have Administrator access. Choose an authorized Admin account or sign in as Staff.'
+                  : 'Admin access could not be verified right now. Check your internet connection and try again.'
+                : 'This Google account is not registered as an active Staff evaluator for any batch.'
           );
           return;
         }
@@ -616,14 +837,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }, [writeAuditLog]);
 
   // Renew a short-lived admin-active lease while the current admin is signed in.
-  // If the tab/browser crashes, staff authorization naturally expires after 3m.
+  // If the tab/browser crashes, staff authorization naturally expires after ~3.5m.
   useEffect(() => {
     if (!firebaseUser || !isAdminAccount || !roleChecked) return;
     const email = (firebaseUser.email ?? '').trim().toLowerCase();
     const renewLease = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
         await updateDoc(doc(db, 'adminSettings', 'access'), {
-          adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+          adminSessionExpiresAt: new Date(Date.now() + ADMIN_LEASE_MS),
           updatedByEmail: email,
           updatedAt: serverTimestamp(),
         });
@@ -631,14 +853,17 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         console.warn('Unable to renew admin session lease:', err);
       }
     };
-    const timer = window.setInterval(() => void renewLease(), 60 * 1000);
+    const timer = window.setInterval(() => void renewLease(), 45 * 1000);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void renewLease();
     };
+    const onOnline = () => void renewLease();
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
     };
   }, [firebaseUser, isAdminAccount, roleChecked]);
 
@@ -712,7 +937,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             adminEmail,
             pendingInviteEmail: '',
             pendingInviteInvitedByEmail: '',
-            adminSessionExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+            adminSessionExpiresAt: new Date(Date.now() + ADMIN_LEASE_MS),
             updatedByEmail: actorEmail,
             updatedAt: serverTimestamp(),
           });
@@ -805,7 +1030,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => {
         setBatchesLoading(false);
-        handleFirestoreError(err, OperationType.LIST, 'batches');
+        reportListenerError(err, 'batches');
       }
     );
 
@@ -818,7 +1043,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           setLinkTokens(snap.docs.map((d) => d.data() as LinkToken));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'linkTokens')
+        (err) => reportListenerError(err, 'linkTokens')
       );
 
       unsubAudit = onSnapshot(
@@ -826,7 +1051,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           setAuditLogs(snap.docs.map((d) => d.data() as AuditLogEntry));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
+        (err) => reportListenerError(err, 'auditLogs')
       );
     }
 
@@ -835,7 +1060,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       unsubLinks();
       unsubAudit();
     };
-  }, [authReady, firebaseUser, roleChecked, authRole, isAdminAccount]);
+  }, [authReady, firebaseUser, roleChecked, authRole, isAdminAccount, reportListenerError]);
 
   // Auto-select first active batch for Staff if none selected
   useEffect(() => {
@@ -886,7 +1111,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           }).catch(() => {});
         }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `batches/${activeBatchId}/staff`)
+      (err) => reportListenerError(err, `batches/${activeBatchId}/staff`)
     );
 
     const unsubStudents = onSnapshot(
@@ -900,7 +1125,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => {
         setBatchDataLoading(false);
-        handleFirestoreError(err, OperationType.LIST, `batches/${activeBatchId}/students`);
+        reportListenerError(err, `batches/${activeBatchId}/students`);
       }
     );
 
@@ -909,7 +1134,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         setReviews(snap.docs.map((d) => d.data() as Review));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `batches/${activeBatchId}/reviews`)
+      (err) => reportListenerError(err, `batches/${activeBatchId}/reviews`)
     );
 
     const unsubSubmissions = onSnapshot(
@@ -917,7 +1142,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         setSubmissions(snap.docs.map((d) => d.data() as ReviewSubmission));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `batches/${activeBatchId}/submissions`)
+      (err) => reportListenerError(err, `batches/${activeBatchId}/submissions`)
     );
 
     const evalQuery = isAdminAccount
@@ -933,7 +1158,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         setEvaluations(snap.docs.map((d) => d.data() as FacultyEvaluation));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `batches/${activeBatchId}/evaluations`)
+      (err) => reportListenerError(err, `batches/${activeBatchId}/evaluations`)
     );
 
     return () => {
@@ -943,7 +1168,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       unsubSubmissions();
       unsubEvaluations();
     };
-  }, [authReady, firebaseUser, activeBatchId, authRole, isAdminAccount]);
+  }, [authReady, firebaseUser, activeBatchId, authRole, isAdminAccount, reportListenerError]);
 
   // Keep selectedReviewId valid when switching batches
   useEffect(() => {
@@ -961,6 +1186,59 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [batches, activeBatchId]
   );
 
+  // Sync active staff display names onto the batch & its single QR link token (no PII)
+  const syncedGuideSigRef = useRef<string>('');
+  useEffect(() => {
+    if (!authReady || !isAdminAccount || !activeBatch || batchDataLoading) return;
+    const expectedNames = Array.from(
+      new Set(
+        facultyList
+          .filter((f) => f.active)
+          .map((f) => f.name.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, MAX_FACULTY_SLOTS);
+    const sig = `${activeBatch.id}|${activeBatch.registrationLinkToken}|${expectedNames.join('|')}`;
+    const currentBatchNames = activeBatch.activeGuideNames;
+    const regTokenDoc = activeBatch.registrationLinkToken
+      ? linkTokens.find((t) => t.token === activeBatch.registrationLinkToken)
+      : undefined;
+
+    const batchNeedsSync =
+      currentBatchNames === undefined ||
+      JSON.stringify(currentBatchNames) !== JSON.stringify(expectedNames);
+    const tokenNeedsSync = Boolean(
+      regTokenDoc &&
+        (regTokenDoc.guideNames === undefined ||
+          JSON.stringify(regTokenDoc.guideNames) !== JSON.stringify(expectedNames))
+    );
+
+    if (!batchNeedsSync && !tokenNeedsSync) {
+      syncedGuideSigRef.current = sig;
+      return;
+    }
+    if (syncedGuideSigRef.current === sig) return;
+    syncedGuideSigRef.current = sig;
+
+    const wb = writeBatch(db);
+    if (batchNeedsSync) {
+      wb.update(doc(db, 'batches', activeBatch.id), {
+        activeGuideNames: expectedNames,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (tokenNeedsSync && regTokenDoc) {
+      wb.update(doc(db, 'linkTokens', regTokenDoc.token), {
+        guideNames: expectedNames,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    void wb.commit().catch((err) => {
+      syncedGuideSigRef.current = '';
+      console.warn('Unable to sync active guide names:', err);
+    });
+  }, [authReady, isAdminAccount, activeBatch, batchDataLoading, facultyList, linkTokens]);
+
   const matchedFaculty = useMemo(() => {
     if (!firebaseUser?.email) return null;
     const email = firebaseUser.email.trim().toLowerCase();
@@ -971,27 +1249,269 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     );
   }, [facultyList, firebaseUser?.email]);
 
-  const selectBatch = useCallback((batchId: string | null) => {
-    setActiveBatchId(batchId);
-    setSelectedReviewId(null);
-    setSelectedStudentId(null);
-  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('link') || params.has('qr')) return;
 
-  const navigate = useCallback((view: ViewId) => {
-    setActiveView(view);
-  }, []);
+    if (!activeWorkspaceRole) {
+      portalHistoryDepthRef.current = 0;
+      return;
+    }
+
+    const rootView: ViewId =
+      activeWorkspaceRole === 'admin' ? 'universal-board' : 'faculty-dashboard';
+    const currentView = activeViewRef.current || rootView;
+    portalHistoryDepthRef.current = 0;
+
+    try {
+      window.history.replaceState(
+        {
+          pempPortal: true,
+          view: currentView,
+          batchId: activeBatchIdRef.current,
+          studentId: selectedStudentIdRef.current,
+          reviewId: selectedReviewIdRef.current,
+          depth: 0,
+        },
+        ''
+      );
+    } catch {
+      // ignore history API restriction
+    }
+
+    const handlePopState = (e: PopStateEvent) => {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.has('link') || urlParams.has('qr')) return;
+
+      const state = e.state as {
+        pempPortal?: boolean;
+        view?: ViewId;
+        batchId?: string | null;
+        studentId?: string | null;
+        reviewId?: string | null;
+        depth?: number;
+      } | null;
+
+      isRestoringHistoryRef.current = true;
+      try {
+        if (state?.pempPortal && state.view) {
+          portalHistoryDepthRef.current =
+            typeof state.depth === 'number' ? Math.max(0, state.depth) : 0;
+
+          if (state.batchId !== undefined) {
+            if (activeWorkspaceRole === 'admin' || state.batchId !== null) {
+              activeBatchIdRef.current = state.batchId;
+              setActiveBatchId(state.batchId);
+            }
+          }
+          if (state.studentId !== undefined) {
+            selectedStudentIdRef.current = state.studentId;
+            setSelectedStudentIdState(state.studentId);
+          }
+          if (state.reviewId !== undefined) {
+            selectedReviewIdRef.current = state.reviewId;
+            setSelectedReviewIdState(state.reviewId);
+          }
+          activeViewRef.current = state.view;
+          setActiveView(state.view);
+        } else {
+          // Keep mobile/hardware back grounded cleanly inside the portal root instead of hitting stale OAuth/idle entries
+          portalHistoryDepthRef.current = 0;
+          if (activeWorkspaceRole === 'admin') {
+            activeBatchIdRef.current = null;
+            setActiveBatchId(null);
+          }
+          activeViewRef.current = rootView;
+          setActiveView(rootView);
+          try {
+            window.history.replaceState(
+              {
+                pempPortal: true,
+                view: rootView,
+                batchId: activeWorkspaceRole === 'admin' ? null : activeBatchIdRef.current,
+                studentId: selectedStudentIdRef.current,
+                reviewId: selectedReviewIdRef.current,
+                depth: 0,
+              },
+              ''
+            );
+          } catch {
+            // ignore history API restriction
+          }
+        }
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      } finally {
+        isRestoringHistoryRef.current = false;
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeWorkspaceRole]);
+
+  const selectBatch = useCallback(
+    (batchId: string | null) => {
+      activeBatchIdRef.current = batchId;
+      setActiveBatchId(batchId);
+      setSelectedReviewId(null);
+      setSelectedStudentId(null);
+      if (!batchId) {
+        setPreviousView(null);
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
+    },
+    [setSelectedReviewId, setSelectedStudentId]
+  );
+
+  const navigate = useCallback(
+    (view: ViewId, options?: NavigateOptions) => {
+      const nextBatchId =
+        options && 'batchId' in options
+          ? (options.batchId ?? null)
+          : activeBatchIdRef.current;
+      const nextStudentId =
+        options && 'studentId' in options
+          ? (options.studentId ?? null)
+          : selectedStudentIdRef.current;
+      const nextReviewId =
+        options && 'reviewId' in options
+          ? (options.reviewId ?? null)
+          : selectedReviewIdRef.current;
+
+      if (options && 'batchId' in options && nextBatchId !== activeBatchIdRef.current) {
+        activeBatchIdRef.current = nextBatchId;
+        setActiveBatchId(nextBatchId);
+      }
+      if (options && 'studentId' in options && nextStudentId !== selectedStudentIdRef.current) {
+        selectedStudentIdRef.current = nextStudentId;
+        setSelectedStudentIdState(nextStudentId);
+      }
+      if (options && 'reviewId' in options && nextReviewId !== selectedReviewIdRef.current) {
+        selectedReviewIdRef.current = nextReviewId;
+        setSelectedReviewIdState(nextReviewId);
+      }
+
+      const prevView = activeViewRef.current;
+      activeViewRef.current = view;
+
+      setActiveView((curr) => {
+        if (curr !== view && curr !== 'admin-settings' && curr !== 'audit-log') {
+          setPreviousView(curr);
+        }
+        return view;
+      });
+
+      if (
+        typeof window !== 'undefined' &&
+        !isRestoringHistoryRef.current &&
+        prevView !== view
+      ) {
+        const params = new URLSearchParams(window.location.search);
+        if (!params.has('link') && !params.has('qr')) {
+          portalHistoryDepthRef.current += 1;
+          try {
+            window.history.pushState(
+              {
+                pempPortal: true,
+                view,
+                batchId: nextBatchId,
+                studentId: nextStudentId,
+                reviewId: nextReviewId,
+                depth: portalHistoryDepthRef.current,
+              },
+              ''
+            );
+          } catch {
+            // ignore history API restriction
+          }
+        }
+      }
+
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
+    },
+    []
+  );
+
+  const goBack = useCallback(() => {
+    if (typeof window !== 'undefined' && portalHistoryDepthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+
+    if (activeView === 'faculty-evaluate') {
+      navigate('faculty-dashboard');
+      return;
+    }
+    if (activeView === 'admin-settings' || activeView === 'audit-log') {
+      if (activeBatchId) {
+        const target =
+          previousView &&
+          previousView !== 'universal-board' &&
+          previousView !== 'admin-settings' &&
+          previousView !== 'audit-log'
+            ? previousView
+            : 'batch-overview';
+        navigate(target);
+      } else {
+        navigate('universal-board');
+      }
+      return;
+    }
+    if (activeView === 'batch-overview') {
+      selectBatch(null);
+      navigate('universal-board');
+      return;
+    }
+    if (activeBatchId) {
+      navigate('batch-overview');
+      return;
+    }
+    navigate('universal-board');
+  }, [activeBatchId, activeView, navigate, previousView, selectBatch]);
 
   const signInWithGoogle = useCallback(
     async (intent: 'admin' | 'faculty') => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setLoginError('You appear to be offline. Reconnect to sign in with Google.');
+        return;
+      }
       setLoginError(null);
       pendingIntentRef.current = intent;
       try {
         await signInWithPopup(auth, googleProvider);
       } catch (err) {
+        const code = (err as AuthError)?.code ?? '';
+        if (
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment'
+        ) {
+          try {
+            window.sessionStorage.setItem(LOGIN_INTENT_STORAGE_KEY, intent);
+          } catch {
+            // ignore storage error
+          }
+          try {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr) {
+            pendingIntentRef.current = null;
+            setLoginError(
+              formatFirebaseError(
+                redirectErr,
+                'Popup was blocked. Enable popups for this site and try again.'
+              )
+            );
+            return;
+          }
+        }
         pendingIntentRef.current = null;
-        const msg = err instanceof Error ? err.message : 'Unable to complete Google sign-in.';
-        if (!msg.includes('popup-closed-by-user')) {
-          setLoginError(msg);
+        if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+          setLoginError(formatFirebaseError(err, 'Unable to complete Google sign-in.'));
         }
       }
     },
@@ -1083,10 +1603,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           adminSessionActive: true,
           evaluationOpen: false,
           staffEmails: [],
+          activeGuideNames: [],
           studentCount: 0,
           reviewCount: 0,
           registrationLinkOpen: false,
           registrationLinkToken: token,
+          activeQrReviewId: '',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1098,6 +1620,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           reviewId: '',
           reviewTitle: '',
           isOpen: false,
+          guideNames: [],
           expiresAtIso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
           createdByEmail: actorEmail,
           createdAt: serverTimestamp(),
@@ -1152,19 +1675,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       try {
         const subcollections = ['staff', 'students', 'reviews', 'submissions', 'evaluations'] as const;
         for (const sub of subcollections) {
-          const snap = await getDocs(query(collection(db, 'batches', batchId, sub), limit(500)));
-          if (!snap.empty) {
-            const wb = writeBatch(db);
-            snap.docs.forEach((d) => wb.delete(d.ref));
-            await wb.commit();
-          }
+          await deleteSubcollectionInChunks(batchId, sub);
         }
-        const batchTokens = linkTokens.filter((t) => t.batchId === batchId);
-        if (batchTokens.length > 0) {
-          const wb = writeBatch(db);
-          batchTokens.forEach((t) => wb.delete(doc(db, 'linkTokens', t.token)));
-          await wb.commit();
-        }
+        const batchTokenRefs = linkTokens
+          .filter((t) => t.batchId === batchId)
+          .map((t) => doc(db, 'linkTokens', t.token));
+        await commitDocDeletesInChunks(batchTokenRefs);
         await deleteDoc(doc(db, 'batches', batchId));
         if (activeBatchId === batchId) {
           setActiveBatchId(null);
@@ -1230,132 +1746,153 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [batches, showToast, writeAuditLog]
   );
 
-  // Temporary Link ON/OFF Controls
+  // Unified Single Batch QR & Link Configuration
+  const configureBatchQrLink: PortalContextValue['configureBatchQrLink'] = useCallback(
+    async (batchId, config) => {
+      const target = batches.find((b) => b.id === batchId);
+      if (!target) return;
+      const actorEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
+      const oldToken = target.registrationLinkToken;
+      const token = config.regenerateToken || !oldToken ? createRandomToken(28) : oldToken;
+
+      const batchReviews = reviews.filter((r) => r.batchId === batchId);
+      const targetReview =
+        config.mode === 'review' && config.reviewId
+          ? batchReviews.find((r) => r.id === config.reviewId) ?? null
+          : null;
+      const effectiveMode: 'registration' | 'review' = targetReview ? 'review' : 'registration';
+      const selectedReviewIdValue = targetReview ? targetReview.id : '';
+      const activeReviewIdValue = config.isOpen ? selectedReviewIdValue : '';
+
+      const guideNames =
+        activeBatchId === batchId
+          ? Array.from(
+              new Set(
+                facultyList
+                  .filter((f) => f.active)
+                  .map((f) => f.name.trim())
+                  .filter(Boolean)
+              )
+            ).slice(0, MAX_FACULTY_SLOTS)
+          : (target.activeGuideNames ?? []).slice(0, MAX_FACULTY_SLOTS);
+
+      try {
+        const wb = writeBatch(db);
+        wb.update(doc(db, 'batches', batchId), {
+          registrationLinkOpen: config.isOpen,
+          registrationLinkToken: token,
+          activeQrReviewId: selectedReviewIdValue,
+          activeGuideNames: guideNames,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Update review open states so only the active QR review (if ON) accepts submissions
+        batchReviews.forEach((r) => {
+          const shouldBeOpen = Boolean(activeReviewIdValue && r.id === activeReviewIdValue);
+          if (r.submissionLinkOpen !== shouldBeOpen || (shouldBeOpen && r.status !== 'published')) {
+            wb.update(doc(db, 'batches', batchId, 'reviews', r.id), {
+              submissionLinkOpen: shouldBeOpen,
+              ...(shouldBeOpen ? { status: 'published' as const } : {}),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          // Close any legacy per-review linkToken docs so old QRs cannot bypass the single QR
+          if (r.submissionLinkToken && r.submissionLinkToken !== token) {
+            const legacyTokenDoc = linkTokens.find((t) => t.token === r.submissionLinkToken);
+            if (legacyTokenDoc && legacyTokenDoc.isOpen) {
+              wb.update(doc(db, 'linkTokens', r.submissionLinkToken), {
+                isOpen: false,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        });
+
+        if (config.regenerateToken && oldToken && oldToken !== token) {
+          wb.delete(doc(db, 'linkTokens', oldToken));
+        }
+
+        const tokenExists = !config.regenerateToken && linkTokens.some((t) => t.token === token);
+        if (tokenExists) {
+          wb.update(doc(db, 'linkTokens', token), {
+            batchName: target.name,
+            mode: effectiveMode,
+            reviewId: selectedReviewIdValue,
+            reviewTitle: targetReview?.title ?? '',
+            isOpen: config.isOpen,
+            guideNames,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          wb.set(doc(db, 'linkTokens', token), {
+            token,
+            batchId,
+            batchName: target.name,
+            mode: effectiveMode,
+            reviewId: selectedReviewIdValue,
+            reviewTitle: targetReview?.title ?? '',
+            isOpen: config.isOpen,
+            guideNames,
+            expiresAtIso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+            createdByEmail: actorEmail,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await wb.commit();
+        const targetLabel = targetReview ? targetReview.title : 'Registration Only';
+        await writeAuditLog(
+          'toggle_link',
+          batchId,
+          config.regenerateToken
+            ? `Regenerated Single Batch QR (${targetLabel})`
+            : config.isOpen
+            ? `Activated Single Batch QR → ${targetLabel}`
+            : `Turned OFF Single Batch QR (${targetLabel})`,
+          target.name
+        );
+        showToast(
+          config.regenerateToken
+            ? 'Batch QR & link regenerated'
+            : config.isOpen
+            ? `Batch QR ON · Serving ${targetLabel}`
+            : 'Batch QR turned OFF',
+          config.isOpen ? 'success' : 'info'
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `batches/${batchId}`);
+      }
+    },
+    [activeBatchId, batches, facultyList, linkTokens, reviews, showToast, writeAuditLog]
+  );
+
   const toggleBatchRegistrationLink: PortalContextValue['toggleBatchRegistrationLink'] =
     useCallback(
       async (batchId, isOpen, regenerateToken = false) => {
         const target = batches.find((b) => b.id === batchId);
-        if (!target) return;
-        const actorEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
-        const oldToken = target.registrationLinkToken;
-        const token = regenerateToken || !oldToken ? createRandomToken(28) : oldToken;
-
-        try {
-          const wb = writeBatch(db);
-          wb.update(doc(db, 'batches', batchId), {
-            registrationLinkOpen: isOpen,
-            registrationLinkToken: token,
-            updatedAt: serverTimestamp(),
-          });
-
-          if (regenerateToken && oldToken && oldToken !== token) {
-            wb.delete(doc(db, 'linkTokens', oldToken));
-          }
-
-          const tokenExists = !regenerateToken && linkTokens.some((t) => t.token === token);
-          if (tokenExists) {
-            wb.update(doc(db, 'linkTokens', token), {
-              batchName: target.name,
-              isOpen,
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            wb.set(doc(db, 'linkTokens', token), {
-              token,
-              batchId,
-              batchName: target.name,
-              mode: 'registration',
-              reviewId: '',
-              reviewTitle: '',
-              isOpen,
-              expiresAtIso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-              createdByEmail: actorEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-
-          await wb.commit();
-          await writeAuditLog(
-            'toggle_link',
-            batchId,
-            isOpen ? 'Turned ON batch registration link' : 'Turned OFF batch registration link',
-            target.name
-          );
-          showToast(
-            isOpen ? 'Registration link turned ON' : 'Registration link turned OFF',
-            isOpen ? 'success' : 'info'
-          );
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `batches/${batchId}`);
-        }
+        const activeReviewId = target?.activeQrReviewId || '';
+        await configureBatchQrLink(batchId, {
+          isOpen,
+          mode: activeReviewId ? 'review' : 'registration',
+          reviewId: activeReviewId || undefined,
+          regenerateToken,
+        });
       },
-      [batches, linkTokens, showToast, writeAuditLog]
+      [batches, configureBatchQrLink]
     );
 
   const toggleReviewSubmissionLink: PortalContextValue['toggleReviewSubmissionLink'] =
     useCallback(
       async (batchId, reviewId, isOpen, regenerateToken = false) => {
-        const batch = batches.find((b) => b.id === batchId);
-        const review = reviews.find((r) => r.id === reviewId);
-        if (!batch || !review) return;
-        const actorEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
-        const oldToken = review.submissionLinkToken;
-        const token = regenerateToken || !oldToken ? createRandomToken(28) : oldToken;
-
-        try {
-          const wb = writeBatch(db);
-          wb.update(doc(db, 'batches', batchId, 'reviews', reviewId), {
-            submissionLinkOpen: isOpen,
-            submissionLinkToken: token,
-            status: isOpen ? 'published' : review.status,
-            updatedAt: serverTimestamp(),
-          });
-
-          if (regenerateToken && oldToken && oldToken !== token) {
-            wb.delete(doc(db, 'linkTokens', oldToken));
-          }
-
-          const tokenExists = !regenerateToken && linkTokens.some((t) => t.token === token);
-          if (tokenExists) {
-            wb.update(doc(db, 'linkTokens', token), {
-              batchName: batch.name,
-              reviewTitle: review.title,
-              isOpen,
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            wb.set(doc(db, 'linkTokens', token), {
-              token,
-              batchId,
-              batchName: batch.name,
-              mode: 'review',
-              reviewId,
-              reviewTitle: review.title,
-              isOpen,
-              expiresAtIso: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
-              createdByEmail: actorEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-
-          await wb.commit();
-          await writeAuditLog(
-            'toggle_link',
-            batchId,
-            isOpen ? `Turned ON ${review.title} submission link` : `Turned OFF ${review.title} submission link`,
-            review.title
-          );
-          showToast(
-            isOpen ? `${review.title} submission link ON` : `${review.title} submission link OFF`,
-            isOpen ? 'success' : 'info'
-          );
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `batches/${batchId}/reviews/${reviewId}`);
-        }
+        await configureBatchQrLink(batchId, {
+          isOpen,
+          mode: isOpen ? 'review' : 'registration',
+          reviewId: isOpen ? reviewId : undefined,
+          regenerateToken,
+        });
       },
-      [batches, linkTokens, reviews, showToast, writeAuditLog]
+      [configureBatchQrLink]
     );
 
   // Student CRUD
@@ -1380,7 +1917,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           mobile: payload.mobile.trim(),
           projectTitle: payload.projectTitle.trim(),
           projectDomain: payload.projectDomain.trim(),
-          guideName: payload.guideName.trim(),
+          guideName: payload.guideName.trim() || 'None',
           registrationStatus: payload.registrationStatus ?? 'Pending',
           registeredAt:
             payload.registrationStatus === 'Registered' ? serverTimestamp() : null,
@@ -1417,7 +1954,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           mobile: payload.mobile.trim(),
           projectTitle: payload.projectTitle.trim(),
           projectDomain: payload.projectDomain.trim(),
-          guideName: payload.guideName.trim(),
+          guideName: payload.guideName.trim() || 'None',
           registrationStatus: payload.registrationStatus,
           active: payload.active,
           updatedAt: serverTimestamp(),
@@ -1440,19 +1977,22 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     async (batchId, studentId) => {
       const target = students.find((s) => s.id === studentId);
       try {
-        const wb = writeBatch(db);
-        wb.delete(doc(db, 'batches', batchId, 'students', studentId));
-        submissions
-          .filter((s) => s.studentId === studentId)
-          .forEach((s) => wb.delete(doc(db, 'batches', batchId, 'submissions', s.id)));
-        evaluations
-          .filter((e) => e.studentId === studentId)
-          .forEach((e) => wb.delete(doc(db, 'batches', batchId, 'evaluations', e.id)));
-        wb.update(doc(db, 'batches', batchId), {
-          studentCount: Math.max(0, students.length - 1),
-          updatedAt: serverTimestamp(),
+        const refs = [
+          doc(db, 'batches', batchId, 'students', studentId),
+          ...submissions
+            .filter((s) => s.studentId === studentId)
+            .map((s) => doc(db, 'batches', batchId, 'submissions', s.id)),
+          ...evaluations
+            .filter((e) => e.studentId === studentId)
+            .map((e) => doc(db, 'batches', batchId, 'evaluations', e.id)),
+        ];
+        await commitDocDeletesInChunks(refs, {
+          ref: doc(db, 'batches', batchId),
+          data: {
+            studentCount: Math.max(0, students.length - 1),
+            updatedAt: serverTimestamp(),
+          },
         });
-        await wb.commit();
         await writeAuditLog(
           'manage_student',
           batchId,
@@ -1494,7 +2034,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               mobile: item.mobile.trim(),
               projectTitle: item.projectTitle.trim(),
               projectDomain: item.projectDomain.trim(),
-              guideName: item.guideName.trim(),
+              guideName: item.guideName.trim() || 'None',
               registrationStatus: 'Pending',
               registeredAt: null,
               active: true,
@@ -1639,22 +2179,25 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     async (batchId, reviewId) => {
       const target = reviews.find((r) => r.id === reviewId);
       try {
-        const wb = writeBatch(db);
-        wb.delete(doc(db, 'batches', batchId, 'reviews', reviewId));
-        if (target?.submissionLinkToken) {
-          wb.delete(doc(db, 'linkTokens', target.submissionLinkToken));
-        }
-        submissions
-          .filter((s) => s.reviewId === reviewId)
-          .forEach((s) => wb.delete(doc(db, 'batches', batchId, 'submissions', s.id)));
-        evaluations
-          .filter((e) => e.reviewId === reviewId)
-          .forEach((e) => wb.delete(doc(db, 'batches', batchId, 'evaluations', e.id)));
-        wb.update(doc(db, 'batches', batchId), {
-          reviewCount: Math.max(0, reviews.length - 1),
-          updatedAt: serverTimestamp(),
+        const refs = [
+          doc(db, 'batches', batchId, 'reviews', reviewId),
+          ...(target?.submissionLinkToken
+            ? [doc(db, 'linkTokens', target.submissionLinkToken)]
+            : []),
+          ...submissions
+            .filter((s) => s.reviewId === reviewId)
+            .map((s) => doc(db, 'batches', batchId, 'submissions', s.id)),
+          ...evaluations
+            .filter((e) => e.reviewId === reviewId)
+            .map((e) => doc(db, 'batches', batchId, 'evaluations', e.id)),
+        ];
+        await commitDocDeletesInChunks(refs, {
+          ref: doc(db, 'batches', batchId),
+          data: {
+            reviewCount: Math.max(0, reviews.length - 1),
+            updatedAt: serverTimestamp(),
+          },
         });
-        await wb.commit();
         await writeAuditLog('manage_review', batchId, 'Deleted review', target?.title || reviewId);
         showToast('Review deleted', 'info');
       } catch (err) {
@@ -1696,6 +2239,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         .filter((f) => f.active)
         .map((f) => f.email.trim().toLowerCase())
         .slice(0, MAX_FACULTY_SLOTS);
+      const activeGuideNames = Array.from(
+        new Set(
+          updatedList
+            .filter((f) => f.active)
+            .map((f) => f.name.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, MAX_FACULTY_SLOTS);
+      const batchToken = batches.find((b) => b.id === batchId)?.registrationLinkToken;
+      const hasTokenDoc = Boolean(batchToken && linkTokens.some((t) => t.token === batchToken));
 
       try {
         const wb = writeBatch(db);
@@ -1713,8 +2266,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         }
         wb.update(doc(db, 'batches', batchId), {
           staffEmails,
+          activeGuideNames,
           updatedAt: serverTimestamp(),
         });
+        if (hasTokenDoc && batchToken) {
+          wb.update(doc(db, 'linkTokens', batchToken), {
+            guideNames: activeGuideNames,
+            updatedAt: serverTimestamp(),
+          });
+        }
         await wb.commit();
 
         await writeAuditLog(
@@ -1728,7 +2288,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `batches/${batchId}/staff/${slotId}`);
       }
     },
-    [facultyList, showToast, writeAuditLog]
+    [batches, facultyList, linkTokens, showToast, writeAuditLog]
   );
 
   const deleteFacultyProfile: PortalContextValue['deleteFacultyProfile'] = useCallback(
@@ -1739,14 +2299,31 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         .filter((f) => f.active)
         .map((f) => f.email.trim().toLowerCase())
         .slice(0, MAX_FACULTY_SLOTS);
+      const activeGuideNames = Array.from(
+        new Set(
+          nextList
+            .filter((f) => f.active)
+            .map((f) => f.name.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, MAX_FACULTY_SLOTS);
+      const batchToken = batches.find((b) => b.id === batchId)?.registrationLinkToken;
+      const hasTokenDoc = Boolean(batchToken && linkTokens.some((t) => t.token === batchToken));
 
       try {
         const wb = writeBatch(db);
         wb.delete(doc(db, 'batches', batchId, 'staff', slotId));
         wb.update(doc(db, 'batches', batchId), {
           staffEmails,
+          activeGuideNames,
           updatedAt: serverTimestamp(),
         });
+        if (hasTokenDoc && batchToken) {
+          wb.update(doc(db, 'linkTokens', batchToken), {
+            guideNames: activeGuideNames,
+            updatedAt: serverTimestamp(),
+          });
+        }
         await wb.commit();
         await writeAuditLog(
           'manage_faculty',
@@ -1759,7 +2336,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.DELETE, `batches/${batchId}/staff/${slotId}`);
       }
     },
-    [facultyList, showToast, writeAuditLog]
+    [batches, facultyList, linkTokens, showToast, writeAuditLog]
   );
 
   // Faculty Evaluation Save / Submit / Reopen
@@ -1893,72 +2470,149 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [writeAuditLog]
   );
 
-  const value: PortalContextValue = {
-    firebaseUser,
-    authLoading: !authReady || (Boolean(firebaseUser) && !roleChecked),
-    authReady,
-    authRole,
-    isAdminAccount,
-    adminEmail,
-    pendingAdminInviteEmail,
-    adminAccessLoading,
-    sendAdminInvite,
-    cancelAdminInvite,
-    matchedFaculty,
-    activeWorkspaceRole,
-    setWorkspaceRoleOverride,
-    loginError,
-    clearLoginError,
-    signInWithGoogle,
-    signOutAccount,
-    publicConfig,
-    batches,
-    batchesLoading,
-    activeBatchId,
-    activeBatch,
-    selectBatch,
-    facultyList,
-    students,
-    reviews,
-    submissions,
-    evaluations,
-    linkTokens,
-    auditLogs,
-    batchDataLoading,
-    activeView,
-    navigate,
-    selectedReviewId,
-    setSelectedReviewId,
-    selectedStudentId,
-    setSelectedStudentId,
-    toast,
-    showToast,
-    dismissToast,
-    createBatch,
-    updateBatch,
-    deleteBatch,
-    toggleBatchEvaluationOpen,
-    toggleBatchAdminSession,
-    toggleBatchRegistrationLink,
-    toggleReviewSubmissionLink,
-    createStudent,
-    updateStudent,
-    deleteStudent,
-    importStudentsBatch,
-    seedSampleStudents,
-    createReview,
-    updateReview,
-    deleteReview,
-    saveFacultyProfile,
-    deleteFacultyProfile,
-    saveEvaluationDraft,
-    submitEvaluation,
-    reopenEvaluation,
-    updatePortalConfig,
-    logExportAudit,
-  };
+  const authLoading = !authReady || (Boolean(firebaseUser) && !roleChecked);
+
+  const value: PortalContextValue = useMemo(
+    () => ({
+      firebaseUser,
+      authLoading,
+      authReady,
+      isOnline,
+      authRole,
+      isAdminAccount,
+      adminEmail,
+      pendingAdminInviteEmail,
+      adminAccessLoading,
+      sendAdminInvite,
+      cancelAdminInvite,
+      matchedFaculty,
+      activeWorkspaceRole,
+      setWorkspaceRoleOverride,
+      loginError,
+      clearLoginError,
+      signInWithGoogle,
+      signOutAccount,
+      publicConfig,
+      batches,
+      batchesLoading,
+      activeBatchId,
+      activeBatch,
+      selectBatch,
+      facultyList,
+      students,
+      reviews,
+      submissions,
+      evaluations,
+      linkTokens,
+      auditLogs,
+      batchDataLoading,
+      activeView,
+      navigate,
+      goBack,
+      selectedReviewId,
+      setSelectedReviewId,
+      selectedStudentId,
+      setSelectedStudentId,
+      showToast,
+      dismissToast,
+      createBatch,
+      updateBatch,
+      deleteBatch,
+      toggleBatchEvaluationOpen,
+      toggleBatchAdminSession,
+      configureBatchQrLink,
+      toggleBatchRegistrationLink,
+      toggleReviewSubmissionLink,
+      createStudent,
+      updateStudent,
+      deleteStudent,
+      importStudentsBatch,
+      seedSampleStudents,
+      createReview,
+      updateReview,
+      deleteReview,
+      saveFacultyProfile,
+      deleteFacultyProfile,
+      saveEvaluationDraft,
+      submitEvaluation,
+      reopenEvaluation,
+      updatePortalConfig,
+      logExportAudit,
+    }),
+    [
+      firebaseUser,
+      authLoading,
+      authReady,
+      isOnline,
+      authRole,
+      isAdminAccount,
+      adminEmail,
+      pendingAdminInviteEmail,
+      adminAccessLoading,
+      sendAdminInvite,
+      cancelAdminInvite,
+      matchedFaculty,
+      activeWorkspaceRole,
+      loginError,
+      clearLoginError,
+      signInWithGoogle,
+      signOutAccount,
+      publicConfig,
+      batches,
+      batchesLoading,
+      activeBatchId,
+      activeBatch,
+      selectBatch,
+      facultyList,
+      students,
+      reviews,
+      submissions,
+      evaluations,
+      linkTokens,
+      auditLogs,
+      batchDataLoading,
+      activeView,
+      navigate,
+      goBack,
+      selectedReviewId,
+      selectedStudentId,
+      showToast,
+      dismissToast,
+      createBatch,
+      updateBatch,
+      deleteBatch,
+      toggleBatchEvaluationOpen,
+      toggleBatchAdminSession,
+      configureBatchQrLink,
+      toggleBatchRegistrationLink,
+      toggleReviewSubmissionLink,
+      createStudent,
+      updateStudent,
+      deleteStudent,
+      importStudentsBatch,
+      seedSampleStudents,
+      createReview,
+      updateReview,
+      deleteReview,
+      saveFacultyProfile,
+      deleteFacultyProfile,
+      saveEvaluationDraft,
+      submitEvaluation,
+      reopenEvaluation,
+      updatePortalConfig,
+      logExportAudit,
+    ]
+  );
 
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>;
+}
+
+export function PortalProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <ToastProvider>
+      <PortalProviderInner>{children}</PortalProviderInner>
+    </ToastProvider>
+  );
 }
 
 export function usePortal(): PortalContextValue {

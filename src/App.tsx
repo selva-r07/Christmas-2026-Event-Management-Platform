@@ -3,25 +3,57 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LayoutShell } from './components/LayoutShell';
+import { LoaderFive, LoaderOne } from './components/ui/unique-loader-components';
 import { PortalProvider, usePortal } from './context/PortalContext';
-import { AdminSettingsView } from './views/AdminSettingsView';
-import { AuditLogView } from './views/AuditLogView';
-import { BatchOverviewView } from './views/BatchOverviewView';
-import { FacultyDashboardView } from './views/FacultyDashboardView';
-import { FacultyEvaluateView } from './views/FacultyEvaluateView';
-import { FacultyPanelView } from './views/FacultyPanelView';
-import { LandingPageView } from './views/LandingPageView';
-import { MarkingSchemesView } from './views/MarkingSchemesView';
-import { QrLinksView } from './views/QrLinksView';
-import { ResultsTableView } from './views/ResultsTableView';
-import { ReviewsBuilderView } from './views/ReviewsBuilderView';
-import { StudentsView } from './views/StudentsView';
-import { TemporaryStudentIntakeView } from './views/TemporaryStudentIntakeView';
-import { UniversalBoardView } from './views/UniversalBoardView';
+
+const AdminSettingsView = lazy(() =>
+  import('./views/AdminSettingsView').then((m) => ({ default: m.AdminSettingsView }))
+);
+const AuditLogView = lazy(() =>
+  import('./views/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+);
+const BatchOverviewView = lazy(() =>
+  import('./views/BatchOverviewView').then((m) => ({ default: m.BatchOverviewView }))
+);
+const FacultyDashboardView = lazy(() =>
+  import('./views/FacultyDashboardView').then((m) => ({ default: m.FacultyDashboardView }))
+);
+const FacultyEvaluateView = lazy(() =>
+  import('./views/FacultyEvaluateView').then((m) => ({ default: m.FacultyEvaluateView }))
+);
+const FacultyPanelView = lazy(() =>
+  import('./views/FacultyPanelView').then((m) => ({ default: m.FacultyPanelView }))
+);
+const LandingPageView = lazy(() =>
+  import('./views/LandingPageView').then((m) => ({ default: m.LandingPageView }))
+);
+const MarkingSchemesView = lazy(() =>
+  import('./views/MarkingSchemesView').then((m) => ({ default: m.MarkingSchemesView }))
+);
+const QrLinksView = lazy(() =>
+  import('./views/QrLinksView').then((m) => ({ default: m.QrLinksView }))
+);
+const ResultsTableView = lazy(() =>
+  import('./views/ResultsTableView').then((m) => ({ default: m.ResultsTableView }))
+);
+const ReviewsBuilderView = lazy(() =>
+  import('./views/ReviewsBuilderView').then((m) => ({ default: m.ReviewsBuilderView }))
+);
+const StudentsView = lazy(() =>
+  import('./views/StudentsView').then((m) => ({ default: m.StudentsView }))
+);
+const TemporaryStudentIntakeView = lazy(() =>
+  import('./views/TemporaryStudentIntakeView').then((m) => ({
+    default: m.TemporaryStudentIntakeView,
+  }))
+);
+const UniversalBoardView = lazy(() =>
+  import('./views/UniversalBoardView').then((m) => ({ default: m.UniversalBoardView }))
+);
 
 function readTemporaryLinkTokenFromUrl(): string | null {
   try {
@@ -33,6 +65,30 @@ function readTemporaryLinkTokenFromUrl(): string | null {
   }
 }
 
+function PortalLoaderScreen() {
+  return (
+    <div className="min-h-screen bg-background text-on-background flex items-center justify-center px-4">
+      <div className="apple-glass rounded-[18px] px-7 py-5 flex flex-col items-center gap-4">
+        <LoaderOne />
+        <div className="text-[14px] tracking-wide text-on-surface">
+          <LoaderFive text="LOYOLA PEMP" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WorkspaceViewFallback() {
+  return (
+    <div className="min-h-[45vh] flex items-center justify-center px-4">
+      <div className="apple-glass rounded-[16px] px-6 py-4 flex flex-col items-center gap-3">
+        <LoaderOne />
+        <span className="text-[12.5px] font-medium text-text-secondary">Loading view...</span>
+      </div>
+    </div>
+  );
+}
+
 function WorkspaceRouter() {
   const [linkToken, setLinkToken] = useState<string | null>(() =>
     readTemporaryLinkTokenFromUrl()
@@ -41,38 +97,35 @@ function WorkspaceRouter() {
 
   if (linkToken !== null) {
     return (
-      <TemporaryStudentIntakeView
-        token={linkToken}
-        onExit={() => {
-          try {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('link');
-            url.searchParams.delete('qr');
-            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-          } catch {
-            // ignore history error
-          }
-          setLinkToken(null);
-        }}
-      />
+      <Suspense fallback={<PortalLoaderScreen />}>
+        <TemporaryStudentIntakeView
+          token={linkToken}
+          onExit={() => {
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('link');
+              url.searchParams.delete('qr');
+              window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+            } catch {
+              // ignore history error
+            }
+            setLinkToken(null);
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (authLoading) {
-    return (
-      <div className="min-h-screen bg-background text-on-background flex items-center justify-center">
-        <div className="apple-glass rounded-[16px] px-6 py-4 flex items-center gap-3">
-          <Loader2 className="w-4 h-4 text-[#0A84FF] motion-safe:animate-spin" />
-          <span className="text-[14px] font-medium text-text-secondary">
-            Connecting to Loyola Project Evaluation Portal...
-          </span>
-        </div>
-      </div>
-    );
+    return <PortalLoaderScreen />;
   }
 
   if (authRole === 'public' || authRole === 'unauthorized' || !activeWorkspaceRole) {
-    return <LandingPageView />;
+    return (
+      <Suspense fallback={<PortalLoaderScreen />}>
+        <LandingPageView />
+      </Suspense>
+    );
   }
 
   const isAdmin = activeWorkspaceRole === 'admin';
@@ -117,15 +170,21 @@ function WorkspaceRouter() {
     }
   };
 
-  return <LayoutShell>{renderView()}</LayoutShell>;
+  return (
+    <LayoutShell>
+      <Suspense fallback={<WorkspaceViewFallback />}>{renderView()}</Suspense>
+    </LayoutShell>
+  );
 }
 
 export default function App() {
   return (
     <ErrorBoundary>
-      <PortalProvider>
-        <WorkspaceRouter />
-      </PortalProvider>
+      <MotionConfig reducedMotion="user">
+        <PortalProvider>
+          <WorkspaceRouter />
+        </PortalProvider>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

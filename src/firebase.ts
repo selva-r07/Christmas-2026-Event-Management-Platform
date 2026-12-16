@@ -61,6 +61,82 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function isOfflineError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const code = (error as { code?: string })?.code ?? '';
+  if (code === 'unavailable' || code === 'failed-precondition') return true;
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('failed to get document because the client is offline') ||
+    msg.includes('network error') ||
+    msg.includes('unavailable')
+  );
+}
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  'auth/popup-closed-by-user': 'Sign-in was cancelled before completing.',
+  'auth/cancelled-popup-request': 'Another sign-in window is already open.',
+  'auth/popup-blocked': 'Sign-in popup was blocked by your browser. Allow popups and try again.',
+  'auth/network-request-failed': 'Network error while connecting to Google Sign-In. Check your internet and try again.',
+  'auth/too-many-requests': 'Too many sign-in attempts. Please wait a moment and try again.',
+  'auth/user-disabled': 'This Google account has been disabled. Contact your administrator.',
+  'auth/unauthorized-domain': 'This web address is not authorized for Google Sign-In.',
+  'auth/operation-not-supported-in-this-environment': 'Google Sign-In popup is not supported in this browser view.',
+  'auth/account-exists-with-different-credential': 'This email uses a different sign-in method.',
+  'auth/internal-error': 'Sign-in service encountered a temporary error. Please try again.',
+};
+
+function sanitizeTechnicalMessage(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('offline')) {
+    return 'You appear to be offline. Check your internet connection and try again.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'You do not have permission for this action.';
+  }
+  if (trimmed.includes('Firebase: Error (') || /\(auth\/[a-z-]+\)/i.test(trimmed)) {
+    const codeMatch = trimmed.match(/\((auth\/[a-z0-9-]+)\)/i);
+    if (codeMatch && AUTH_ERROR_MESSAGES[codeMatch[1]]) {
+      return AUTH_ERROR_MESSAGES[codeMatch[1]];
+    }
+    const stripped = trimmed
+      .replace(/^Firebase:\s*/i, '')
+      .replace(/^Error\s*/i, '')
+      .replace(/\s*\(auth\/[a-z0-9-]+\)\.?$/i, '')
+      .trim();
+    return stripped || fallback;
+  }
+  return trimmed;
+}
+
+export function formatFirebaseError(error: unknown, fallback = 'Operation failed. Please try again.'): string {
+  if (isOfflineError(error)) {
+    return 'You appear to be offline. Check your internet connection and try again.';
+  }
+  const code = (error as { code?: string })?.code ?? '';
+  if (code && AUTH_ERROR_MESSAGES[code]) {
+    return AUTH_ERROR_MESSAGES[code];
+  }
+  if (code === 'permission-denied') {
+    return 'You do not have permission for this action or the window has closed.';
+  }
+  if (error instanceof Error && error.message) {
+    try {
+      const parsed = JSON.parse(error.message) as { error?: string };
+      if (parsed && typeof parsed.error === 'string' && parsed.error) {
+        return sanitizeTechnicalMessage(parsed.error, fallback);
+      }
+    } catch {
+      // plain error message
+    }
+    return sanitizeTechnicalMessage(error.message, fallback);
+  }
+  return fallback;
+}
+
 export async function testConnection(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

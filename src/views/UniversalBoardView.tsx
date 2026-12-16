@@ -10,7 +10,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppleModal } from '../components/AppleModal';
+import { LoaderOne } from '../components/ui/unique-loader-components';
 import { usePortal } from '../context/PortalContext';
+import { formatFirebaseError } from '../firebase';
 import { Batch, BatchStatus } from '../types/portal';
 
 export function UniversalBoardView() {
@@ -24,6 +26,7 @@ export function UniversalBoardView() {
     updateBatch,
     deleteBatch,
     updatePortalConfig,
+    showToast,
   } = usePortal();
 
   const [batchModalOpen, setBatchModalOpen] = useState(false);
@@ -45,6 +48,7 @@ export function UniversalBoardView() {
   const [institutionName, setInstitutionName] = useState(publicConfig.institutionName);
   const [academicTermLabel, setAcademicTermLabel] = useState(publicConfig.academicTermLabel);
   const [portalDesc, setPortalDesc] = useState(publicConfig.description);
+  const [portalSaving, setPortalSaving] = useState(false);
 
   const openCreateModal = () => {
     setEditingBatch(null);
@@ -94,17 +98,21 @@ export function UniversalBoardView() {
         navigate('batch-overview');
       }
       setBatchModalOpen(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save academic batch.'), 'warning');
     } finally {
       setSavingBatch(false);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
     setDeleting(true);
     try {
       await deleteBatch(deleteTarget.id);
       setDeleteTarget(null);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to delete batch.'), 'warning');
     } finally {
       setDeleting(false);
     }
@@ -112,14 +120,22 @@ export function UniversalBoardView() {
 
   const handleSavePortalSettings = async (e: FormEvent) => {
     e.preventDefault();
-    await updatePortalConfig({
-      portalTitle,
-      departmentName,
-      institutionName,
-      description: portalDesc,
-      academicTermLabel,
-    });
-    setPortalModalOpen(false);
+    if (portalSaving) return;
+    setPortalSaving(true);
+    try {
+      await updatePortalConfig({
+        portalTitle,
+        departmentName,
+        institutionName,
+        description: portalDesc,
+        academicTermLabel,
+      });
+      setPortalModalOpen(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save portal details.'), 'warning');
+    } finally {
+      setPortalSaving(false);
+    }
   };
 
   return (
@@ -131,10 +147,10 @@ export function UniversalBoardView() {
             {publicConfig.departmentName} · {publicConfig.institutionName}
           </span>
           <h1 className="text-[28px] sm:text-[32px] font-semibold tracking-[-0.03em] text-on-surface">
-            Academic Batches Canvas
+            Academic Batches
           </h1>
           <p className="text-[14px] text-text-secondary max-w-2xl">
-            Select a cohort to manage its students, dynamic review forms, temporary QR links, batch staff roster, and live evaluation access.
+            Manage cohorts, student rosters, review forms, staff evaluators, and evaluations.
           </p>
         </div>
 
@@ -169,23 +185,23 @@ export function UniversalBoardView() {
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-[16px] font-semibold text-on-surface">
-            Your Managed Batches ({batches.length})
+            Managed Batches ({batches.length})
           </h2>
         </div>
 
         {batchesLoading ? (
-          <div className="apple-card rounded-[18px] p-8 flex items-center justify-center gap-3">
-            <Loader2 className="w-4 h-4 text-[#0A84FF] motion-safe:animate-spin" />
+          <div className="apple-card rounded-[18px] p-10 flex flex-col items-center justify-center gap-3">
+            <LoaderOne />
             <span className="text-[13.5px] text-text-secondary">Loading batches...</span>
           </div>
         ) : batches.length === 0 ? (
           <div className="apple-card rounded-[22px] p-12 flex flex-col items-center justify-center text-center gap-3">
             <FolderKanban className="w-9 h-9 text-[#0A84FF]" />
             <h3 className="text-[19px] font-semibold text-on-surface">
-              Create Your First Academic Batch
+              Create Your First Batch
             </h3>
             <p className="text-[14px] text-text-secondary max-w-md">
-              Each batch holds its own students, custom review forms, up to 7 staff evaluators, temporary QR links, and evaluation sheets.
+              Add an academic cohort to start managing students, reviews, staff evaluators, and results.
             </p>
             <button
               type="button"
@@ -296,7 +312,7 @@ export function UniversalBoardView() {
                         </strong>
                       </span>
                       <span>
-                        Reg. Link:{' '}
+                        Batch QR:{' '}
                         <strong
                           className={
                             batch.registrationLinkOpen ? 'text-success' : 'text-text-secondary'
@@ -436,6 +452,7 @@ export function UniversalBoardView() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         labelledBy="delete-batch-title"
+        rimVariant="destructive"
       >
         <div className="flex flex-col gap-4">
           <div className="flex items-start gap-3">
@@ -541,9 +558,11 @@ export function UniversalBoardView() {
             </button>
             <button
               type="submit"
-              className="apple-btn-primary min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold"
+              disabled={portalSaving}
+              className="apple-btn-primary min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
             >
-              Save Details
+              {portalSaving && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+              <span>Save Details</span>
             </button>
           </div>
         </form>

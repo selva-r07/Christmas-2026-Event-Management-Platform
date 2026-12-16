@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileText,
   Loader2,
@@ -9,7 +11,10 @@ import {
   Search,
   Send,
 } from 'lucide-react';
+import { AppleModal } from '../components/AppleModal';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
+import { formatFirebaseError } from '../firebase';
 import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
 import { displayRegNo, regNoMatches } from '../utils/regNo';
 import { downloadStoredDocument } from '../utils/storageClient';
@@ -29,6 +34,7 @@ export function FacultyEvaluateView() {
     setSelectedStudentId,
     saveEvaluationDraft,
     submitEvaluation,
+    goBack,
     showToast,
   } = usePortal();
 
@@ -37,6 +43,7 @@ export function FacultyEvaluateView() {
   const [remarks, setRemarks] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
 
   const activeStudents = useMemo(
     () => students.filter((s) => s.active),
@@ -88,17 +95,30 @@ export function FacultyEvaluateView() {
     );
   }, [selectedStudent, submissions, reviews]);
 
+  const myEvalsByStudent = useMemo(() => {
+    const map = new Map<string, (typeof evaluations)[number]>();
+    if (!selectedReview || !matchedFaculty) return map;
+    for (const ev of evaluations) {
+      if (ev.reviewId === selectedReview.id && ev.facultyId === matchedFaculty.id) {
+        map.set(ev.studentId, ev);
+      }
+    }
+    return map;
+  }, [evaluations, matchedFaculty, selectedReview]);
+
+  const submittedStudentSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!selectedReview) return set;
+    for (const s of submissions) {
+      if (s.reviewId === selectedReview.id) set.add(s.studentId);
+    }
+    return set;
+  }, [selectedReview, submissions]);
+
   const existingEvaluation = useMemo(() => {
-    if (!selectedReview || !selectedStudent || !matchedFaculty) return null;
-    return (
-      evaluations.find(
-        (e) =>
-          e.reviewId === selectedReview.id &&
-          e.studentId === selectedStudent.id &&
-          e.facultyId === matchedFaculty.id
-      ) ?? null
-    );
-  }, [evaluations, matchedFaculty, selectedReview, selectedStudent]);
+    if (!selectedStudent) return null;
+    return myEvalsByStudent.get(selectedStudent.id) ?? null;
+  }, [myEvalsByStudent, selectedStudent]);
 
   // Hydrate grading controls whenever student / review / saved record changes
   useEffect(() => {
@@ -180,6 +200,8 @@ export function FacultyEvaluateView() {
         criterionScores,
         remarks,
       });
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to save draft evaluation.'), 'warning');
     } finally {
       setSavingDraft(false);
     }
@@ -196,27 +218,46 @@ export function FacultyEvaluateView() {
         criterionScores,
         remarks,
       });
+      setConfirmSubmitOpen(false);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to submit evaluation.'), 'warning');
     } finally {
       setSubmitting(false);
     }
   };
 
+  const currentStudentIndex = selectedStudent
+    ? activeStudents.findIndex((s) => s.id === selectedStudent.id)
+    : -1;
+  const prevStudent = currentStudentIndex > 0 ? activeStudents[currentStudentIndex - 1] : null;
+  const nextStudent =
+    currentStudentIndex >= 0 && currentStudentIndex < activeStudents.length - 1
+      ? activeStudents[currentStudentIndex + 1]
+      : null;
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <span className="text-[12.5px] font-medium text-[#0A84FF]">
+    <div className="flex flex-col gap-5 sm:gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+        <div className="flex flex-col gap-1 min-w-0">
+          <AnimatedBackButton
+            label="Back to Student Details"
+            compactLabel="Back"
+            onClick={goBack}
+            className="self-start mb-1 min-h-[38px]"
+          />
+          <span className="text-[12.5px] font-medium text-[#0A84FF] truncate">
             {activeBatch.name} · {matchedFaculty?.name || 'Staff Evaluator'}
           </span>
-          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
-            Evaluate Marks — {selectedReview.title}
+          <h1 className="text-[22px] sm:text-[26px] font-semibold tracking-[-0.025em] text-on-surface truncate">
+            Evaluate — {selectedReview.title}
           </h1>
         </div>
 
         <select
+          aria-label="Select review"
           value={selectedReview.id}
           onChange={(e) => setSelectedReviewId(e.target.value)}
-          className="rounded-[10px] bg-black/50 border border-white/[0.12] px-3.5 py-2 text-[13.5px] text-on-surface min-h-[40px]"
+          className="w-full sm:w-auto rounded-[11px] bg-black/50 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] text-on-surface min-h-[44px]"
         >
           {reviews.map((rev) => (
             <option key={rev.id} value={rev.id}>
@@ -229,18 +270,56 @@ export function FacultyEvaluateView() {
       {evaluationPaused && (
         <div
           role="status"
-          className="rounded-[16px] bg-warning/10 border border-warning/30 px-4 py-3.5 flex items-start gap-3 text-[13.5px] text-warning"
+          className="rounded-[14px] bg-warning/10 border border-warning/30 px-4 py-3 flex items-start gap-2.5 text-[13px] text-warning"
         >
           <Lock className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Evaluation is currently turned <strong>OFF</strong> by the Batch Administrator. You can inspect student details and submitted documents below; mark entry unlocks automatically when the Admin turns Evaluation ON.
+            Evaluation is <strong>OFF</strong>. You can view profiles and files; mark entry is locked.
           </span>
         </div>
       )}
 
+      {/* Mobile Student Switcher */}
+      {activeStudents.length > 0 && (
+        <div className="lg:hidden apple-card rounded-[16px] p-3 flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!prevStudent}
+            onClick={() => prevStudent && setSelectedStudentId(prevStudent.id)}
+            aria-label="Previous student"
+            className="min-w-[44px] min-h-[44px] rounded-[10px] apple-btn-secondary flex items-center justify-center disabled:opacity-35 shrink-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <select
+            aria-label="Select student"
+            value={selectedStudent?.id || ''}
+            onChange={(e) => setSelectedStudentId(e.target.value)}
+            className="flex-1 min-w-0 min-h-[44px] rounded-[10px] bg-black/50 border border-white/[0.12] px-3 text-[13.5px] text-on-surface"
+          >
+            {activeStudents.map((st) => (
+              <option key={st.id} value={st.id}>
+                {displayRegNo(st.regNo)} — {st.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={!nextStudent}
+            onClick={() => nextStudent && setSelectedStudentId(nextStudent.id)}
+            aria-label="Next student"
+            className="min-w-[44px] min-h-[44px] rounded-[10px] apple-btn-secondary flex items-center justify-center disabled:opacity-35 shrink-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Student Selector */}
-        <aside className="lg:col-span-4 apple-card rounded-[18px] p-3.5 flex flex-col gap-3">
+        {/* Desktop Left Student Selector */}
+        <aside className="hidden lg:flex lg:col-span-4 apple-card rounded-[18px] p-3.5 flex-col gap-3 sticky top-[76px]">
           <div className="relative">
             <Search className="w-4 h-4 text-text-secondary absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -255,17 +334,8 @@ export function FacultyEvaluateView() {
           <div className="flex flex-col gap-1 max-h-[65vh] overflow-y-auto pr-1">
             {filteredStudents.map((st) => {
               const isSelected = selectedStudent?.id === st.id;
-              const ev = matchedFaculty
-                ? evaluations.find(
-                    (e) =>
-                      e.reviewId === selectedReview.id &&
-                      e.studentId === st.id &&
-                      e.facultyId === matchedFaculty.id
-                  )
-                : undefined;
-              const hasSub = submissions.some(
-                (s) => s.reviewId === selectedReview.id && s.studentId === st.id
-              );
+              const ev = myEvalsByStudent.get(st.id);
+              const hasSub = submittedStudentSet.has(st.id);
 
               return (
                 <button
@@ -633,40 +703,118 @@ export function FacultyEvaluateView() {
               </div>
 
               {!gradingLocked && (
-                <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    disabled={savingDraft || submitting}
-                    onClick={() => void handleSaveDraft()}
-                    className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-medium inline-flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {savingDraft ? (
-                      <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-                    ) : (
-                      <Save className="w-4 h-4" />
-                    )}
-                    <span>Save Draft</span>
-                  </button>
+                <div className="sticky bottom-0 z-20 -mx-5 -mb-5 px-4 py-3 apple-chrome-bar border-t border-white/[0.12] rounded-b-[20px] sm:static sm:mx-0 sm:mb-0 sm:px-0 sm:py-0 sm:pt-3 sm:bg-transparent sm:backdrop-blur-none sm:border-t sm:border-white/[0.08] flex items-center justify-between gap-2.5">
+                  <div className="sm:hidden shrink-0">
+                    <span className="text-[10.5px] text-text-secondary block leading-none">
+                      Total
+                    </span>
+                    <span className="text-[16px] font-mono font-semibold text-[#0A84FF] tabular-nums">
+                      {formatScore(liveTotal)}
+                      <span className="text-[12px] text-text-secondary">/{maxMarks}</span>
+                    </span>
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={savingDraft || submitting}
-                    onClick={() => void handleSubmitFinal()}
-                    className="apple-btn-primary min-h-[42px] px-5 rounded-[11px] text-[13.5px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {submitting ? (
-                      <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                    <span>Submit Final Marks</span>
-                  </button>
+                  <div className="flex flex-1 sm:flex-none justify-end gap-2 sm:gap-2.5">
+                    <button
+                      type="button"
+                      disabled={savingDraft || submitting}
+                      onClick={() => void handleSaveDraft()}
+                      className="apple-btn-secondary min-h-[44px] px-3.5 sm:px-4 rounded-[11px] text-[13px] sm:text-[13.5px] font-medium inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-50"
+                    >
+                      {savingDraft ? (
+                        <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                      ) : (
+                        <Save className="w-4 h-4" />
+                      )}
+                      <span>Save Draft</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingDraft || submitting}
+                      onClick={() => setConfirmSubmitOpen(true)}
+                      className="apple-btn-primary min-h-[44px] px-4 sm:px-5 rounded-[11px] text-[13px] sm:text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-none disabled:opacity-50"
+                    >
+                      {submitting ? (
+                        <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>Submit</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </section>
           </div>
         )}
       </div>
+
+      {/* Confirm Final Submission Dialog */}
+      <AppleModal
+        open={confirmSubmitOpen && Boolean(selectedStudent)}
+        onClose={() => {
+          if (!submitting) setConfirmSubmitOpen(false);
+        }}
+        labelledBy="confirm-submit-eval-title"
+        rimVariant="success"
+      >
+        {selectedStudent && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <h2
+                  id="confirm-submit-eval-title"
+                  className="text-[19px] font-semibold text-on-surface"
+                >
+                  Submit Final Marks?
+                </h2>
+                <p className="text-[13.5px] text-text-secondary mt-1">
+                  You are submitting{' '}
+                  <strong className="text-on-surface">{selectedReview.title}</strong> marks for{' '}
+                  <strong className="text-on-surface">{selectedStudent.name}</strong> (
+                  <span className="font-mono text-[#0A84FF]">
+                    {displayRegNo(selectedStudent.regNo)}
+                  </span>
+                  ).
+                </p>
+              </div>
+            </div>
+
+            <div className="apple-surface-inset rounded-[14px] p-4 flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium text-text-secondary">Total Score</span>
+              <span className="text-[20px] font-mono font-semibold text-emerald-400 tabular-nums">
+                {formatScore(liveTotal)} / {maxMarks}
+              </span>
+            </div>
+
+            <p className="text-[12.5px] text-text-secondary">
+              Submitted marks lock automatically until reopened by a Batch Administrator.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setConfirmSubmitOpen(false)}
+                className="apple-btn-secondary min-h-[42px] px-4 rounded-[10px] text-[13px] font-medium disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSubmitFinal()}
+                className="apple-btn-primary min-h-[42px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+              >
+                {submitting && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+                <span>Confirm &amp; Submit</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </AppleModal>
     </div>
   );
 }

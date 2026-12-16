@@ -1,9 +1,10 @@
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   FileText,
   GraduationCap,
+  Loader2,
   Power,
   QrCode,
   ShieldCheck,
@@ -11,8 +12,10 @@ import {
   Table2,
   Users,
 } from 'lucide-react';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 import { MAX_FACULTY_SLOTS } from '../data/defaults';
+import { formatFirebaseError } from '../firebase';
 import { computeDaysBetweenDates } from '../utils/scoring';
 
 export function BatchOverviewView() {
@@ -27,7 +30,29 @@ export function BatchOverviewView() {
     selectBatch,
     toggleBatchEvaluationOpen,
     toggleBatchAdminSession,
+    showToast,
   } = usePortal();
+
+  const [evalBusy, setEvalBusy] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
+
+  const subCountByReview = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of submissions) {
+      map.set(s.reviewId, (map.get(s.reviewId) ?? 0) + 1);
+    }
+    return map;
+  }, [submissions]);
+
+  const evalCountByReview = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of evaluations) {
+      if (e.status === 'Submitted') {
+        map.set(e.reviewId, (map.get(e.reviewId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [evaluations]);
 
   if (!activeBatch) {
     return (
@@ -42,21 +67,43 @@ export function BatchOverviewView() {
   const registeredCount = students.filter((s) => s.registrationStatus === 'Registered').length;
   const submittedEvalCount = evaluations.filter((e) => e.status === 'Submitted').length;
 
+  const handleToggleEval = async () => {
+    if (evalBusy) return;
+    setEvalBusy(true);
+    try {
+      await toggleBatchEvaluationOpen(activeBatch.id, !activeBatch.evaluationOpen);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to update evaluation gate.'), 'warning');
+    } finally {
+      setEvalBusy(false);
+    }
+  };
+
+  const handleToggleSession = async () => {
+    if (sessionBusy) return;
+    setSessionBusy(true);
+    try {
+      await toggleBatchAdminSession(activeBatch.id, !activeBatch.adminSessionActive);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to update staff sign-in gate.'), 'warning');
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <button
-            type="button"
+          <AnimatedBackButton
+            label="Back to All Batches"
+            compactLabel="Back"
             onClick={() => {
               selectBatch(null);
               navigate('universal-board');
             }}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#0A84FF] hover:opacity-80 self-start mb-1"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to All Batches</span>
-          </button>
+            className="self-start mb-1 min-h-[36px] px-3 text-[12.5px]"
+          />
           <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.025em] text-on-surface">
             {activeBatch.name}
           </h1>
@@ -101,22 +148,22 @@ export function BatchOverviewView() {
             </div>
             <p className="text-[12.5px] text-text-secondary">
               {activeBatch.evaluationOpen
-                ? 'Staff evaluators can currently enter, save, and submit student marks.'
-                : 'Evaluation is locked. Staff can inspect student details and uploaded files only.'}
+                ? 'Staff can enter and submit marks.'
+                : 'Evaluation locked; staff can view submissions only.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() =>
-              void toggleBatchEvaluationOpen(activeBatch.id, !activeBatch.evaluationOpen)
-            }
-            className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold shrink-0 transition-colors ${
+            disabled={evalBusy}
+            onClick={() => void handleToggleEval()}
+            className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
               activeBatch.evaluationOpen
                 ? 'bg-danger/20 text-danger border border-danger/30 hover:bg-danger/30'
                 : 'apple-btn-primary'
             }`}
           >
-            {activeBatch.evaluationOpen ? 'Turn Evaluation OFF' : 'Turn Evaluation ON'}
+            {evalBusy && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />}
+            <span>{activeBatch.evaluationOpen ? 'Turn Evaluation OFF' : 'Turn Evaluation ON'}</span>
           </button>
         </div>
 
@@ -129,30 +176,30 @@ export function BatchOverviewView() {
                 }`}
               />
               <h2 className="text-[16px] font-semibold text-on-surface">
-                Staff Google Sign-In Gate
+                Staff Sign-In Gate
               </h2>
               <span
                 className={`text-[12px] font-semibold ${
                   activeBatch.adminSessionActive ? 'text-success' : 'text-warning'
                 }`}
               >
-                · {activeBatch.adminSessionActive ? 'Admin Active' : 'Paused'}
+                · {activeBatch.adminSessionActive ? 'Active' : 'Paused'}
               </span>
             </div>
             <p className="text-[12.5px] text-text-secondary">
               {activeBatch.adminSessionActive
-                ? 'Assigned batch staff can sign in while your Admin session is active.'
-                : 'Staff sign-in is paused for this batch until you re-activate it.'}
+                ? 'Assigned batch staff can sign in.'
+                : 'Staff sign-in is paused for this batch.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() =>
-              void toggleBatchAdminSession(activeBatch.id, !activeBatch.adminSessionActive)
-            }
-            className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium shrink-0"
+            disabled={sessionBusy}
+            onClick={() => void handleToggleSession()}
+            className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            {activeBatch.adminSessionActive ? 'Pause Staff Login' : 'Allow Staff Login'}
+            {sessionBusy && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />}
+            <span>{activeBatch.adminSessionActive ? 'Pause Staff Login' : 'Allow Staff Login'}</span>
           </button>
         </div>
       </section>
@@ -225,9 +272,9 @@ export function BatchOverviewView() {
           className="apple-card rounded-[16px] p-5 text-left hover:border-white/[0.2] transition-colors flex flex-col gap-2"
         >
           <QrCode className="w-5 h-5 text-[#0A84FF]" />
-          <span className="text-[15px] font-semibold text-on-surface">QR &amp; Temp Links</span>
+          <span className="text-[15px] font-semibold text-on-surface">Single Batch QR</span>
           <span className="text-[12.5px] text-text-secondary">
-            Toggle student registration &amp; review links ON/OFF
+            Switch between registration and active review windows on one QR
           </span>
         </button>
 
@@ -288,10 +335,8 @@ export function BatchOverviewView() {
               const intervalDays = prevRev
                 ? computeDaysBetweenDates(prevRev.scheduledDate, rev.scheduledDate)
                 : null;
-              const subCount = submissions.filter((s) => s.reviewId === rev.id).length;
-              const evalCount = evaluations.filter(
-                (e) => e.reviewId === rev.id && e.status === 'Submitted'
-              ).length;
+              const subCount = subCountByReview.get(rev.id) ?? 0;
+              const evalCount = evalCountByReview.get(rev.id) ?? 0;
 
               return (
                 <div

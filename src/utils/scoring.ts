@@ -1,5 +1,7 @@
 import {
   Batch,
+  CumulativeReviewCell,
+  CumulativeStudentResultRow,
   FACULTY_SLOT_IDS,
   FacultyCumulativeStat,
   FacultyEvaluation,
@@ -115,6 +117,111 @@ export function buildStudentResultRows(params: {
         averageScore,
         maxMarks,
         percentage,
+      };
+    });
+}
+
+export function buildCumulativeResultRows(params: {
+  students: Student[];
+  reviews: Review[];
+  submissions: ReviewSubmission[];
+  evaluations: FacultyEvaluation[];
+}): CumulativeStudentResultRow[] {
+  const { students, reviews, submissions, evaluations } = params;
+  const sortedReviews = reviews.slice().sort((a, b) => a.order - b.order);
+
+  const subMap = new Map<string, ReviewSubmission>();
+  for (const sub of submissions) {
+    subMap.set(`${sub.reviewId}::${sub.studentId}`, sub);
+  }
+
+  const evalMap = new Map<string, FacultyEvaluation[]>();
+  for (const ev of evaluations) {
+    const key = `${ev.reviewId}::${ev.studentId}`;
+    const list = evalMap.get(key) ?? [];
+    list.push(ev);
+    evalMap.set(key, list);
+  }
+
+  const reviewMaxById = new Map<string, number>();
+  let totalMaxMarks = 0;
+  for (const rev of sortedReviews) {
+    const max = computeMarkingSchemeTotal(rev.markingScheme);
+    reviewMaxById.set(rev.id, max);
+    totalMaxMarks += max;
+  }
+
+  return students
+    .slice()
+    .sort((a, b) => a.regNo.localeCompare(b.regNo, undefined, { numeric: true }))
+    .map((student) => {
+      const perReview: Record<string, CumulativeReviewCell> = {};
+      const anyEvaluatedByFaculty: Partial<Record<FacultySlotId, boolean>> = {};
+      let submittedReviewsCount = 0;
+      let gradedReviewsCount = 0;
+      let rawCumulativeSum = 0;
+      let gradedMaxMarks = 0;
+      let totalDocsCount = 0;
+
+      for (const rev of sortedReviews) {
+        const key = `${rev.id}::${student.id}`;
+        const submission = subMap.get(key) ?? null;
+        const docsCount = submission?.uploadedFiles?.length ?? 0;
+        if (submission) submittedReviewsCount += 1;
+        totalDocsCount += docsCount;
+
+        const evList = evalMap.get(key) ?? [];
+        const submittedScores: number[] = [];
+        for (const ev of evList) {
+          if (ev.status === 'Submitted') {
+            submittedScores.push(ev.totalMarks);
+            anyEvaluatedByFaculty[ev.facultyId] = true;
+          }
+        }
+
+        const averageScore =
+          submittedScores.length > 0
+            ? Math.round(
+                (submittedScores.reduce((acc, s) => acc + s, 0) / submittedScores.length) * 100
+              ) / 100
+            : null;
+        const maxMarks = reviewMaxById.get(rev.id) ?? 0;
+
+        if (averageScore !== null) {
+          gradedReviewsCount += 1;
+          rawCumulativeSum += averageScore;
+          gradedMaxMarks += maxMarks;
+        }
+
+        perReview[rev.id] = {
+          reviewId: rev.id,
+          submission,
+          submittedCount: submittedScores.length,
+          averageScore,
+          maxMarks,
+          docsCount,
+        };
+      }
+
+      const rawCumulativeTotal =
+        gradedReviewsCount > 0 ? Math.round(rawCumulativeSum * 100) / 100 : null;
+      const cumulativePercentage =
+        rawCumulativeTotal !== null && totalMaxMarks > 0
+          ? Math.round((rawCumulativeTotal / totalMaxMarks) * 1000) / 10
+          : null;
+
+      return {
+        student,
+        perReview,
+        submittedReviewsCount,
+        gradedReviewsCount,
+        totalReviewsCount: sortedReviews.length,
+        rawCumulativeTotal,
+        totalMaxMarks,
+        gradedMaxMarks,
+        cumulativePercentage,
+        totalDocsCount,
+        anyEvaluatedByFaculty,
       };
     });
 }

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, LogOut, X } from 'lucide-react';
+import { AlertTriangle, LogOut } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { ShaderRibbonCanvas } from '../components/ShaderRibbonCanvas';
+import { HaloPolishedNotification } from '../components/ui/halo-notification';
 import { usePortal } from '../context/PortalContext';
 
-const HERO_HEADLINE = 'loyola pem';
+const HERO_WORDS = ['LOYOLA', 'PEMP'] as const;
+const HERO_HEADLINE = HERO_WORDS.join(' ');
 
 function getInitialReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -27,15 +30,9 @@ export function LandingPageView() {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
     getInitialReducedMotion()
   );
-  const [introWordPhase, setIntroWordPhase] = useState<'wait' | 'in' | 'out'>('wait');
-  const [introPanelFading, setIntroPanelFading] = useState(false);
-  const [introPanelHidden, setIntroPanelHidden] = useState<boolean>(() =>
-    getInitialReducedMotion()
-  );
   const [heroVisible, setHeroVisible] = useState<boolean>(() =>
     getInitialReducedMotion()
   );
-  const [copiedUid, setCopiedUid] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -46,7 +43,6 @@ export function LandingPageView() {
       const reduced = mq.matches;
       setReducedMotion(reduced);
       if (reduced) {
-        setIntroPanelHidden(true);
         setHeroVisible(true);
       }
     };
@@ -56,65 +52,24 @@ export function LandingPageView() {
 
   useEffect(() => {
     if (reducedMotion) {
-      setIntroPanelHidden(true);
       setHeroVisible(true);
       return;
     }
-
-    const tIn = window.setTimeout(() => setIntroWordPhase('in'), 220);
-    const tOut = window.setTimeout(() => setIntroWordPhase('out'), 1500);
-    const tPanel = window.setTimeout(() => {
-      setIntroPanelFading(true);
-      setHeroVisible(true);
-    }, 2050);
-    const tHide = window.setTimeout(() => setIntroPanelHidden(true), 2600);
-
-    return () => {
-      window.clearTimeout(tIn);
-      window.clearTimeout(tOut);
-      window.clearTimeout(tPanel);
-      window.clearTimeout(tHide);
-    };
+    const raf = window.requestAnimationFrame(() => setHeroVisible(true));
+    return () => window.cancelAnimationFrame(raf);
   }, [reducedMotion]);
-
-  const handleCopyUid = () => {
-    if (!firebaseUser?.uid) return;
-    void navigator.clipboard.writeText(firebaseUser.uid);
-    setCopiedUid(true);
-    window.setTimeout(() => setCopiedUid(false), 2000);
-  };
 
   const hasAuthAlert = Boolean(loginError || (firebaseUser && authRole === 'unauthorized'));
 
-  return (
-    <div className="kw-landing relative h-[100svh] w-full overflow-hidden bg-[#0A0A0A] text-white select-none">
-      {/* Intro Stage — automatically removed under prefers-reduced-motion */}
-      {!reducedMotion && (
-        <div
-          aria-hidden="true"
-          className={`kw-intro-stage fixed inset-0 z-50 bg-[#0A0A0A] flex items-center justify-center transition-opacity duration-500 ease-out ${
-            introPanelFading ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          } ${introPanelHidden ? 'invisible pointer-events-none' : 'visible'}`}
-        >
-          <span
-            className={`kw-intro-word font-light lowercase text-white tracking-[-0.05em] text-[clamp(2.2rem,7vw,5rem)] leading-none ${
-              introWordPhase === 'in'
-                ? 'kw-intro-word--in'
-                : introWordPhase === 'out'
-                ? 'kw-intro-word--out'
-                : ''
-            }`}
-          >
-            {HERO_HEADLINE}
-          </span>
-        </div>
-      )}
+  let glyphIndex = 0;
 
+  return (
+    <div className="kw-landing relative min-h-[100svh] w-full overflow-x-hidden bg-[#0A0A0A] text-white select-none">
       {/* Fixed Translucent Nav (0px radii, 1px hairline) */}
-      <header className="fixed top-0 left-0 right-0 z-30 h-[56px] border-b border-white/10 bg-[#0A0A0A]/70 backdrop-blur-md">
-        <div className="max-w-[1152px] mx-auto h-full px-[clamp(20px,5vw,64px)] flex items-center justify-between gap-8">
-          <span className="text-[16px] font-light tracking-[-0.03em] text-white whitespace-nowrap shrink-0 lowercase">
-            loyola<span className="text-[#6366F1] font-normal">pem</span>
+      <header className="fixed top-0 left-0 right-0 z-30 h-[60px] border-b border-white/10 bg-[#0A0A0A]/75 backdrop-blur-md">
+        <div className="max-w-[1180px] mx-auto h-full px-5 sm:px-8 lg:px-12 flex items-center justify-between gap-4 sm:gap-8">
+          <span className="text-[16px] sm:text-[17px] font-bold uppercase tracking-[-0.02em] text-white whitespace-nowrap shrink-0">
+            LOYOLA <span className="text-[#6366F1]">PEMP</span>
           </span>
 
           <span className="hidden md:inline-block kw-mono text-[#71717A] whitespace-nowrap truncate">
@@ -126,7 +81,7 @@ export function LandingPageView() {
               <button
                 type="button"
                 onClick={() => void signOutAccount()}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-4 rounded-none border border-white/15 hover:border-white/40 text-white text-[12px] font-light transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-none border border-white/15 hover:border-white/40 text-white text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -136,7 +91,7 @@ export function LandingPageView() {
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle('admin')}
-                className="inline-flex items-center justify-center min-h-[36px] px-4 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[12px] font-normal transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex items-center justify-center min-h-[38px] px-4 sm:px-5 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
               >
                 Admin Sign In
               </button>
@@ -146,7 +101,7 @@ export function LandingPageView() {
       </header>
 
       {/* Single-Viewport Shader Hero */}
-      <main className="relative h-[100svh] w-full overflow-hidden flex flex-col justify-end">
+      <main className="relative min-h-[100svh] w-full overflow-hidden flex flex-col justify-end">
         {/* Layer 1: WebGL 3-Ribbon Additive Shader (with Canvas 2D fallback) */}
         <ShaderRibbonCanvas reducedMotion={reducedMotion} />
 
@@ -165,117 +120,98 @@ export function LandingPageView() {
         {/* Layer 3: Bottom-Aligned Hero Content */}
         <section
           aria-label="Portal entry"
-          className="relative z-10 max-w-[1152px] w-full mx-auto px-[clamp(20px,5vw,64px)] pb-[clamp(24px,5vh,52px)] pt-[72px] flex flex-col gap-5 sm:gap-6 select-text"
+          className="relative z-10 max-w-[1180px] w-full mx-auto px-5 sm:px-8 lg:px-12 pb-8 sm:pb-12 pt-24 flex flex-col gap-6 sm:gap-7 select-text"
         >
-          {/* Compact Unauthorized / Error Bar when applicable */}
-          {hasAuthAlert && (
-            <div
-              role="alert"
-              className="border border-white/15 bg-[#0F0F11]/95 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-none"
-            >
-              <div className="min-w-0 flex flex-col gap-1">
-                <p className="text-[12.5px] font-normal text-white leading-snug">
-                  {loginError ||
-                    `Signed in as ${firebaseUser?.email}. Not currently authorized as an active Batch Staff evaluator.`}
-                </p>
-                {firebaseUser && (
-                  <div className="flex flex-wrap items-center gap-2 kw-mono text-[#71717A]">
-                    <span>UID: {firebaseUser.uid}</span>
-                    <button
-                      type="button"
-                      onClick={handleCopyUid}
-                      className="inline-flex items-center gap-1 text-white hover:text-[#6366F1] transition-colors"
-                    >
-                      {copiedUid ? (
-                        <>
-                          <Check className="w-3 h-3" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy UID</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {firebaseUser && (
-                  <button
-                    type="button"
-                    onClick={() => void signOutAccount()}
-                    className="min-h-[36px] px-3 rounded-none border border-white/15 hover:border-white/40 text-[12px] font-light text-white"
-                  >
-                    Sign Out
-                  </button>
-                )}
-                {loginError && (
-                  <button
-                    type="button"
-                    onClick={clearLoginError}
-                    aria-label="Dismiss error"
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center border border-white/10 hover:border-white/30 text-[#71717A] hover:text-white"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Glowing Sign-In / Authorization Notification */}
+          <AnimatePresence mode="wait">
+            {hasAuthAlert && (
+              <HaloPolishedNotification
+                key={loginError ?? firebaseUser?.email ?? 'auth-alert'}
+                rimVariant="destructive"
+                politeness="alert"
+                slideFrom="top"
+                leadingIcon={<AlertTriangle className="w-4 h-4 text-[#fb7185]" />}
+                title={loginError ? 'Sign-In Failed' : 'Account Not Authorized'}
+                description={
+                  loginError ||
+                  `${firebaseUser?.email ?? 'This Google account'} is not assigned as an active Staff evaluator.`
+                }
+                onDismiss={loginError ? clearLoginError : undefined}
+                actions={
+                  firebaseUser ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void signOutAccount()}
+                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-[9px] bg-white/10 hover:bg-white/15 border border-white/15 text-[12px] font-medium text-white transition-colors"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void signInWithGoogle('faculty')}
+                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-[9px] bg-[#6366F1] hover:bg-[#4F46E5] text-[12px] font-medium text-white transition-colors"
+                      >
+                        <span>Try Another Account</span>
+                      </button>
+                    </>
+                  ) : undefined
+                }
+              />
+            )}
+          </AnimatePresence>
 
           {/* Hairline-Ruled Mono Metadata Row */}
-          <div className="border-t border-b border-white/10 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 kw-mono text-white/75">
-            <span>
-              Project Evaluation · {publicConfig.academicTermLabel}
-            </span>
+          <div className="border-t border-b border-white/10 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 kw-mono text-white/75">
+            <span>{publicConfig.academicTermLabel}</span>
             <span className="tabular-nums">
-              {publicConfig.activeBatchCount} Batches · Admin-Gated Staff Access
+              {publicConfig.activeBatchCount} Active Batches
             </span>
           </div>
 
-          {/* Poster Headline with Per-Glyph 42ms Staggered Rise */}
+          {/* Bold Uppercase Poster Headline — grouped per word so words never break mid-character */}
           <h1
             aria-label={HERO_HEADLINE}
-            className="font-light lowercase text-white text-[clamp(3.25rem,12.5vw,10.5rem)] leading-[0.84] tracking-[-0.05em] text-balance"
+            className="font-bold uppercase text-white text-[clamp(2.35rem,9.6vw,7.75rem)] leading-[0.9] tracking-[-0.03em]"
           >
-            {Array.from(HERO_HEADLINE).map((char, idx) =>
-              char === ' ' ? (
-                <span key={idx} className="inline-block w-[0.24em]" aria-hidden="true">
-                  &nbsp;
-                </span>
-              ) : (
-                <span
-                  key={idx}
-                  aria-hidden="true"
-                  style={{ transitionDelay: reducedMotion ? '0ms' : `${idx * 42}ms` }}
-                  className={`kw-hero-glyph ${heroVisible ? 'kw-hero-glyph--visible' : ''}`}
-                >
-                  {char}
-                </span>
-              )
-            )}
+            {HERO_WORDS.map((word, wIdx) => (
+              <span key={word} className="inline-flex flex-nowrap items-baseline">
+                {Array.from(word).map((char) => {
+                  const delayMs = reducedMotion ? 0 : glyphIndex * 24;
+                  glyphIndex += 1;
+                  return (
+                    <span
+                      key={`${word}_${glyphIndex}`}
+                      aria-hidden="true"
+                      style={{ transitionDelay: `${delayMs}ms` }}
+                      className={`kw-hero-glyph ${heroVisible ? 'kw-hero-glyph--visible' : ''}`}
+                    >
+                      {char}
+                    </span>
+                  );
+                })}
+                {wIdx < HERO_WORDS.length - 1 && (
+                  <span className="inline-block w-[0.26em]" aria-hidden="true">
+                    &nbsp;
+                  </span>
+                )}
+              </span>
+            ))}
           </h1>
 
-          {/* Concise 38ch Copy + Two Zero-Radius Sign-In Actions */}
+          {/* Concise Copy + Sign-In Actions */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pt-1">
-            <div className="flex flex-col gap-2.5">
-              <p className="max-w-[38ch] text-[15px] leading-[1.6] font-light text-white/75">
-                Cohort reviews, temporary QR student intake, and multi-faculty grading in one structured workspace.
-              </p>
-              <span className="kw-mono text-[#71717A]">
-                Students join via optional QR link or admin manual entry
-              </span>
-            </div>
+            <p className="max-w-[38ch] text-[14.5px] sm:text-[15px] leading-[1.6] font-light text-white/80">
+              Cohort project reviews, student submissions, and multi-faculty grading in one workspace.
+            </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-wrap items-stretch md:items-center gap-2.5 sm:gap-3 w-full md:w-auto shrink-0 md:pl-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-wrap items-stretch md:items-center gap-3 sm:gap-4 w-full md:w-auto shrink-0 md:pl-6">
               <button
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle('faculty')}
-                className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[13px] font-normal tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
+                className="inline-flex items-center justify-center min-h-[46px] px-6 sm:px-7 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[13px] font-medium tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
               >
                 Staff Google Sign In
               </button>
@@ -283,7 +219,7 @@ export function LandingPageView() {
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle('admin')}
-                className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-none bg-transparent border border-white/15 hover:border-white/40 hover:bg-white/[0.04] text-white text-[13px] font-light tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
+                className="inline-flex items-center justify-center min-h-[46px] px-6 sm:px-7 rounded-none bg-transparent border border-white/20 hover:border-white/50 hover:bg-white/[0.05] text-white text-[13px] font-normal tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
               >
                 Admin Google Sign In
               </button>

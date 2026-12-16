@@ -15,7 +15,9 @@ import {
   Users,
 } from 'lucide-react';
 import { AppleModal } from '../components/AppleModal';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
+import { formatFirebaseError } from '../firebase';
 import { Student } from '../types/portal';
 import { formatScore } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
@@ -45,6 +47,7 @@ export function StudentsView() {
     deleteStudent,
     importStudentsBatch,
     seedSampleStudents,
+    navigate,
     showToast,
   } = usePortal();
 
@@ -66,6 +69,8 @@ export function StudentsView() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [historyStudent, setHistoryStudent] = useState<Student | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -74,6 +79,24 @@ export function StudentsView() {
     skippedRows: number;
   } | null>(null);
   const [importing, setImporting] = useState(false);
+
+  const subCountByStudent = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of submissions) {
+      map.set(s.studentId, (map.get(s.studentId) ?? 0) + 1);
+    }
+    return map;
+  }, [submissions]);
+
+  const submittedEvalCountByStudent = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of evaluations) {
+      if (e.status === 'Submitted') {
+        map.set(e.studentId, (map.get(e.studentId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [evaluations]);
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -89,6 +112,19 @@ export function StudentsView() {
     });
   }, [students, search, statusFilter]);
 
+  const activeStaffNames = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          facultyList
+            .filter((f) => f.active)
+            .map((f) => f.name.trim())
+            .filter(Boolean)
+        )
+      ),
+    [facultyList]
+  );
+
   if (!activeBatch) return null;
 
   const openCreateModal = () => {
@@ -99,7 +135,7 @@ export function StudentsView() {
     setMobile('');
     setProjectTitle('');
     setProjectDomain('');
-    setGuideName('');
+    setGuideName('None');
     setRegistrationStatus('Registered');
     setActive(true);
     setFormError(null);
@@ -114,7 +150,7 @@ export function StudentsView() {
     setMobile(student.mobile);
     setProjectTitle(student.projectTitle);
     setProjectDomain(student.projectDomain);
-    setGuideName(student.guideName);
+    setGuideName(student.guideName.trim() || 'None');
     setRegistrationStatus(student.registrationStatus);
     setActive(student.active);
     setFormError(null);
@@ -170,7 +206,7 @@ export function StudentsView() {
       }
       setModalOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save student record.');
+      setFormError(formatFirebaseError(err, 'Unable to save student record.'));
     } finally {
       setSaving(false);
     }
@@ -196,13 +232,40 @@ export function StudentsView() {
   };
 
   const handleConfirmImport = async () => {
-    if (!importPreview) return;
+    if (!importPreview || importing) return;
     setImporting(true);
     try {
       await importStudentsBatch(activeBatch.id, importPreview.drafts);
       setImportPreview(null);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to import student roster.'), 'warning');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleSeedSamples = async () => {
+    if (seeding) return;
+    setSeeding(true);
+    try {
+      await seedSampleStudents(activeBatch.id);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to load sample students.'), 'warning');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleConfirmDeleteStudent = async () => {
+    if (!deleteTarget || deletingStudent) return;
+    setDeletingStudent(true);
+    try {
+      await deleteStudent(activeBatch.id, deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (err) {
+      showToast(formatFirebaseError(err, 'Failed to delete student.'), 'warning');
+    } finally {
+      setDeletingStudent(false);
     }
   };
 
@@ -211,14 +274,17 @@ export function StudentsView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <span className="text-[12.5px] font-medium text-[#0A84FF]">
-            {activeBatch.name} · Individual Student Profiles
-          </span>
-          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
+          <AnimatedBackButton
+            label={`Back to ${activeBatch.name}`}
+            compactLabel="Back"
+            onClick={() => navigate('batch-overview')}
+            className="mb-2 min-h-[36px] px-3 text-[12.5px]"
+          />
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface">
             Students Roster ({students.length})
           </h1>
           <p className="text-[13.5px] text-text-secondary">
-            Admin-managed student profiles. Add students manually (saved as Registered), import a roster, or let them self-register through the optional QR link.
+            Manage student profiles, CSV/Excel roster imports, and review history.
           </p>
         </div>
 
@@ -288,7 +354,7 @@ export function StudentsView() {
             No Students in {activeBatch.name}
           </h2>
           <p className="text-[13.5px] text-text-secondary max-w-md">
-            Add students individually (saved as Registered), import a CSV/Excel roster with columns for Reg. No., Name, and Email, or load sample Data Science records to test. QR self-registration is optional.
+            Add students manually or import a CSV/Excel roster with Reg. No., Name, and Email columns.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             <button
@@ -301,11 +367,16 @@ export function StudentsView() {
             </button>
             <button
               type="button"
-              onClick={() => void seedSampleStudents(activeBatch.id)}
-              className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
+              disabled={seeding}
+              onClick={() => void handleSeedSamples()}
+              className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium disabled:opacity-50"
             >
-              <Sparkles className="w-4 h-4 text-[#0A84FF]" />
-              <span>Load Sample Students</span>
+              {seeding ? (
+                <Loader2 className="w-4 h-4 motion-safe:animate-spin text-[#0A84FF]" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#0A84FF]" />
+              )}
+              <span>{seeding ? 'Loading Samples...' : 'Load Sample Students'}</span>
             </button>
           </div>
         </div>
@@ -316,10 +387,8 @@ export function StudentsView() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredStudents.map((student) => {
-            const subCount = submissions.filter((s) => s.studentId === student.id).length;
-            const evalsForStudent = evaluations.filter(
-              (e) => e.studentId === student.id && e.status === 'Submitted'
-            );
+            const subCount = subCountByStudent.get(student.id) ?? 0;
+            const evalCount = submittedEvalCountByStudent.get(student.id) ?? 0;
 
             return (
               <article
@@ -392,7 +461,7 @@ export function StudentsView() {
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
                   <span className="text-[12px] font-mono text-text-secondary tabular-nums">
-                    {subCount} reviews · {evalsForStudent.length} grades
+                    {subCount} reviews · {evalCount} grades
                   </span>
                   <button
                     type="button"
@@ -504,13 +573,31 @@ export function StudentsView() {
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-medium text-on-surface">Guide Name</label>
-              <input
-                type="text"
-                value={guideName}
+              <label className="text-[13px] font-medium text-on-surface">
+                Project Guide / Staff
+              </label>
+              <select
+                value={guideName || 'None'}
                 onChange={(e) => setGuideName(e.target.value)}
                 className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-              />
+              >
+                <option value="None">None</option>
+                {activeStaffNames.map((staffName) => (
+                  <option key={staffName} value={staffName}>
+                    {staffName}
+                  </option>
+                ))}
+                {guideName &&
+                  guideName !== 'None' &&
+                  !activeStaffNames.includes(guideName) && (
+                    <option value={guideName}>{guideName} (Unlisted)</option>
+                  )}
+              </select>
+              <p className="text-[11px] text-text-secondary">
+                {activeStaffNames.length === 0
+                  ? 'No active staff added yet — assigned to None until staff are added.'
+                  : 'Select from active batch staff only.'}
+              </p>
             </div>
           </div>
 
@@ -574,6 +661,7 @@ export function StudentsView() {
         open={Boolean(importPreview)}
         onClose={() => setImportPreview(null)}
         labelledBy="import-students-title"
+        rimVariant="success"
       >
         <div className="flex flex-col gap-4">
           <h2 id="import-students-title" className="text-[19px] font-semibold text-on-surface">
@@ -620,6 +708,7 @@ export function StudentsView() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         labelledBy="delete-student-title"
+        rimVariant="destructive"
       >
         <div className="flex flex-col gap-4">
           <h2 id="delete-student-title" className="text-[18px] font-semibold text-on-surface">
@@ -638,14 +727,12 @@ export function StudentsView() {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                if (!deleteTarget) return;
-                await deleteStudent(activeBatch.id, deleteTarget.id);
-                setDeleteTarget(null);
-              }}
-              className="min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold bg-danger text-white"
+              disabled={deletingStudent}
+              onClick={() => void handleConfirmDeleteStudent()}
+              className="min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold bg-danger text-white inline-flex items-center gap-2 disabled:opacity-50"
             >
-              Delete Student
+              {deletingStudent && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+              <span>{deletingStudent ? 'Deleting...' : 'Delete Student'}</span>
             </button>
           </div>
         </div>

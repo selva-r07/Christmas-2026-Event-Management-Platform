@@ -163,6 +163,7 @@ service cloud.firestore {
           'id', 'name', 'program', 'startYear', 'endYear', 'status', 'description',
           'ownerAdminUid', 'ownerAdminEmail', 'adminSessionActive', 'evaluationOpen', 'staffEmails',
           'studentCount', 'reviewCount', 'registrationLinkOpen', 'registrationLinkToken',
+          'activeQrReviewId', 'activeGuideNames',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 80
@@ -182,6 +183,10 @@ service cloud.firestore {
         && data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100
         && data.registrationLinkOpen is bool
         && data.registrationLinkToken is string && data.registrationLinkToken.size() <= 64
+        && (!('activeQrReviewId' in data) || (data.activeQrReviewId is string && data.activeQrReviewId.size() <= 80))
+        && (!('activeGuideNames' in data)
+          || (data.activeGuideNames is list && data.activeGuideNames.size() <= 7
+            && (data.activeGuideNames.size() == 0 || (data.activeGuideNames[0] is string && data.activeGuideNames[0].size() <= 120))))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -343,7 +348,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'token', 'batchId', 'batchName', 'mode', 'reviewId', 'reviewTitle',
-          'isOpen', 'expiresAtIso', 'createdByEmail', 'createdAt', 'updatedAt'
+          'isOpen', 'guideNames', 'expiresAtIso', 'createdByEmail', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.token) && data.token.size() >= 20 && data.token.size() <= 64
         && isValidId(data.batchId) && data.batchId.size() <= 80
@@ -352,6 +357,9 @@ service cloud.firestore {
         && data.reviewId is string && data.reviewId.size() <= 80
         && data.reviewTitle is string && data.reviewTitle.size() <= 120
         && data.isOpen is bool
+        && (!('guideNames' in data)
+          || (data.guideNames is list && data.guideNames.size() <= 7
+            && (data.guideNames.size() == 0 || (data.guideNames[0] is string && data.guideNames[0].size() <= 120))))
         && data.expiresAtIso is string && data.expiresAtIso.size() <= 64
         && isValidEmail(data.createdByEmail)
         && data.createdAt is timestamp
@@ -545,12 +553,24 @@ service cloud.firestore {
             && incoming().active == existing().active
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().registrationStatus == 'Registered'
-            && incoming().registeredAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'mobile', 'projectTitle', 'projectDomain', 'guideName',
-              'registrationStatus', 'registeredAt', 'updatedAt'
-            ]))
+            && (
+              (existing().registrationStatus == 'Pending'
+                && incoming().registrationStatus == 'Registered'
+                && incoming().registeredAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'mobile', 'guideName', 'registrationStatus', 'registeredAt', 'updatedAt'
+                ])
+                && (incoming().guideName == 'None'
+                  || incoming().guideName in get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeGuideNames', [])))
+              || (existing().registrationStatus == 'Registered'
+                && incoming().registrationStatus == 'Registered'
+                && incoming().registeredAt == existing().registeredAt
+                && incoming().mobile == existing().mobile
+                && incoming().guideName == existing().guideName
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'projectTitle', 'projectDomain', 'updatedAt'
+                ]))
+            ))
         );
         allow delete: if isValidId(batchId) && isValidId(studentId) && isBatchAdmin(batchId);
       }
@@ -562,7 +582,11 @@ service cloud.firestore {
           || (resource != null
             && isVerifiedGoogleUser()
             && existing().submissionLinkOpen == true
-            && isOpenReviewToken(batchId, reviewId, existing().submissionLinkToken))
+            && (
+              isOpenReviewToken(batchId, reviewId, existing().submissionLinkToken)
+              || (exists(/databases/$(database)/documents/batches/$(batchId))
+                && isOpenReviewToken(batchId, reviewId, get(/databases/$(database)/documents/batches/$(batchId)).data.registrationLinkToken))
+            ))
         );
         allow list: if isBatchAdmin(batchId) || isActiveBatchStaff(batchId);
         allow create: if isValidId(batchId) && isValidId(reviewId)

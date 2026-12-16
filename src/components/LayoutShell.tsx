@@ -17,10 +17,14 @@ import {
   SlidersHorizontal,
   Table2,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { usePortal } from '../context/PortalContext';
+import { AnimatePresence } from 'motion/react';
+import { usePortal, useToast } from '../context/PortalContext';
 import { ViewId } from '../types/portal';
+import { AnimatedBackButton } from './ui/animated-back-button';
+import { HaloPolishedNotification } from './ui/halo-notification';
 
 interface LayoutShellProps {
   children: React.ReactNode;
@@ -29,6 +33,7 @@ interface LayoutShellProps {
 export function LayoutShell({ children }: LayoutShellProps) {
   const {
     firebaseUser,
+    isOnline,
     isAdminAccount,
     matchedFaculty,
     activeWorkspaceRole,
@@ -39,32 +44,50 @@ export function LayoutShell({ children }: LayoutShellProps) {
     selectBatch,
     activeView,
     navigate,
-    toast,
-    dismissToast,
+    goBack,
   } = usePortal();
+  const { toast, dismissToast } = useToast();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileMenuOpen(false);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [mobileMenuOpen]);
 
   const isAdminView = activeWorkspaceRole === 'admin';
   const canSwitchRole = Boolean(isAdminAccount && matchedFaculty && matchedFaculty.active);
 
-  // Full-canvas master board (no left sidebar) when admin has not entered a batch or is viewing audit trail
+  // Full-canvas master board (no left sidebar) when admin has not entered a batch
+  // or is viewing master-level pages while outside a batch.
   const isMasterAdminCanvas =
     isAdminView &&
-    (!activeBatch ||
-      activeView === 'universal-board' ||
-      activeView === 'admin-settings' ||
-      activeView === 'audit-log');
+    (!activeBatch || activeView === 'universal-board');
+
+  const canShowTopBackButton =
+    (isAdminView &&
+      (activeView !== 'universal-board' || Boolean(activeBatch))) ||
+    (!isAdminView && activeView === 'faculty-evaluate');
+
+  const backButtonLabel = (() => {
+    if (!isAdminView) return 'Student Details';
+    if (activeView === 'admin-settings' || activeView === 'audit-log') {
+      return activeBatch ? activeBatch.name : 'All Batches';
+    }
+    if (activeView === 'batch-overview') return 'All Batches';
+    if (activeBatch) return 'Batch Overview';
+    return 'All Batches';
+  })();
 
   const identityName = isAdminView
     ? firebaseUser?.displayName || firebaseUser?.email || 'Batch Admin'
@@ -87,7 +110,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
       case 'students':
         return 'Students Roster';
       case 'qr-links':
-        return 'QR & Temporary Links';
+        return 'Single Batch QR';
       case 'reviews-builder':
         return 'Reviews & Form Builder';
       case 'marking-schemes':
@@ -105,7 +128,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
       case 'faculty-evaluate':
         return 'Evaluate Marks';
       default:
-        return 'Loyola PEM';
+        return 'LOYOLA PEMP';
     }
   })();
 
@@ -118,7 +141,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
       : matchedFaculty?.designation || 'Staff Evaluator';
 
   const navLinkClass = (active: boolean) =>
-    `flex items-center gap-2.5 px-3 min-h-[38px] rounded-[10px] text-[13.5px] leading-5 font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
+    `flex items-center gap-2.5 px-3 min-h-[40px] rounded-[10px] text-[13.5px] leading-5 font-medium transition-colors duration-150 whitespace-nowrap shrink-0 ${
       active
         ? 'bg-white/[0.12] text-white shadow-[inset_0_0.5px_0_0_rgba(255,255,255,0.18)]'
         : 'text-text-secondary hover:text-on-surface hover:bg-white/[0.06]'
@@ -163,11 +186,11 @@ export function LayoutShell({ children }: LayoutShellProps) {
                 <GraduationCap className="w-[17px] h-[17px] text-[#0A84FF]" />
               </div>
               <div className="min-w-0">
-                <p className="text-[14.5px] font-semibold text-on-surface tracking-[-0.02em] leading-none truncate">
-                  Loyola PEM
+                <p className="text-[14.5px] font-bold uppercase text-on-surface tracking-[-0.02em] leading-none truncate">
+                  LOYOLA PEMP
                 </p>
                 <p className="text-[11px] font-medium text-text-secondary mt-1 leading-none truncate">
-                  {isAdminView ? 'Batch Admin Panel' : 'Staff Portal'}
+                  {isAdminView ? 'Admin Workspace' : 'Staff Portal'}
                 </p>
               </div>
             </button>
@@ -178,7 +201,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
                   <button
                     type="button"
                     onClick={handleBackToMaster}
-                    className="flex items-center gap-2 px-3 min-h-[36px] rounded-[10px] text-[12.5px] font-medium text-[#0A84FF] bg-[#0A84FF]/10 hover:bg-[#0A84FF]/15 transition-colors"
+                    className="flex items-center gap-2 px-3 min-h-[38px] rounded-[10px] text-[12.5px] font-medium text-[#0A84FF] bg-[#0A84FF]/10 hover:bg-[#0A84FF]/15 transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                     <span>All Batches</span>
@@ -210,7 +233,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
                       className={navLinkClass(activeView === 'qr-links')}
                     >
                       <QrCode className={iconClass(activeView === 'qr-links')} />
-                      <span>QR &amp; Temp Links</span>
+                      <span>Batch QR</span>
                     </button>
                     <button
                       type="button"
@@ -243,6 +266,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     >
                       <Table2 className={iconClass(activeView === 'results-table')} />
                       <span>Results &amp; Exports</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('audit-log')}
+                      className={navLinkClass(activeView === 'audit-log')}
+                    >
+                      <History className={iconClass(activeView === 'audit-log')} />
+                      <span>Audit Trail</span>
                     </button>
                     <button
                       type="button"
@@ -329,7 +360,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
       )}
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0 pb-12 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Desktop Top Toolbar */}
         <header className="hidden lg:flex h-[56px] sticky top-0 z-20 border-b border-white/[0.08] px-6 xl:px-8 items-center justify-between apple-chrome-bar shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -342,8 +373,8 @@ export function LayoutShell({ children }: LayoutShellProps) {
                 <div className="w-7 h-7 rounded-[8px] bg-gradient-to-b from-[#2C2C2E] to-[#1C1C1E] border border-white/[0.12] flex items-center justify-center shrink-0">
                   <GraduationCap className="w-4 h-4 text-[#0A84FF]" />
                 </div>
-                <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-on-surface">
-                  Loyola PEM
+                <span className="text-[14.5px] font-bold uppercase tracking-[-0.02em] text-on-surface">
+                  LOYOLA PEMP
                 </span>
               </button>
             ) : (
@@ -357,8 +388,16 @@ export function LayoutShell({ children }: LayoutShellProps) {
               </button>
             )}
 
+            {canShowTopBackButton && (
+              <AnimatedBackButton
+                label={backButtonLabel}
+                onClick={goBack}
+                className="min-h-[34px] px-3 text-[12px]"
+              />
+            )}
+
             <div className="flex items-center gap-2.5 min-w-0">
-              {isMasterAdminCanvas && (
+              {isMasterAdminCanvas && !canShowTopBackButton && (
                 <span className="text-white/20" aria-hidden="true">
                   /
                 </span>
@@ -375,34 +414,47 @@ export function LayoutShell({ children }: LayoutShellProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {isMasterAdminCanvas ? (
               <>
-                {activeView === 'audit-log' ? (
-                  <button
-                    type="button"
-                    onClick={handleBackToMaster}
-                    className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>All Batches</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleNavClick('audit-log')}
-                    className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium"
-                  >
-                    <History className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>Audit Trail</span>
-                  </button>
-                )}
                 <button
                   type="button"
-                  onClick={() => handleNavClick('admin-settings')}
-                  className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium"
+                  onClick={() =>
+                    activeView === 'audit-log'
+                      ? handleBackToMaster()
+                      : handleNavClick('audit-log')
+                  }
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium transition-colors ${
+                    activeView === 'audit-log'
+                      ? 'bg-[#0A84FF] text-white'
+                      : 'apple-btn-secondary'
+                  }`}
                 >
-                  <Settings className="w-3.5 h-3.5 text-[#0A84FF]" />
+                  <History
+                    className={`w-3.5 h-3.5 ${
+                      activeView === 'audit-log' ? 'text-white' : 'text-[#0A84FF]'
+                    }`}
+                  />
+                  <span>Audit Trail</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeView === 'admin-settings'
+                      ? handleBackToMaster()
+                      : handleNavClick('admin-settings')
+                  }
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium transition-colors ${
+                    activeView === 'admin-settings'
+                      ? 'bg-[#0A84FF] text-white'
+                      : 'apple-btn-secondary'
+                  }`}
+                >
+                  <Settings
+                    className={`w-3.5 h-3.5 ${
+                      activeView === 'admin-settings' ? 'text-white' : 'text-[#0A84FF]'
+                    }`}
+                  />
                   <span>Admin Settings</span>
                 </button>
               </>
@@ -451,7 +503,11 @@ export function LayoutShell({ children }: LayoutShellProps) {
                 onClick={() => handleNavClick('admin-settings')}
                 title="Admin settings"
                 aria-label="Admin settings"
-                className="p-1.5 rounded-[8px] text-text-secondary hover:text-on-surface hover:bg-white/[0.07] shrink-0"
+                className={`p-1.5 rounded-[8px] shrink-0 transition-colors ${
+                  activeView === 'admin-settings'
+                    ? 'bg-[#0A84FF]/20 text-[#0A84FF]'
+                    : 'text-text-secondary hover:text-on-surface hover:bg-white/[0.07]'
+                }`}
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -479,22 +535,33 @@ export function LayoutShell({ children }: LayoutShellProps) {
         </header>
 
         {/* Mobile Header */}
-        <header className="lg:hidden h-[54px] sticky top-0 z-30 apple-chrome-bar border-b border-white/[0.08] px-4 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              isAdminView ? handleBackToMaster() : handleNavClick('faculty-dashboard')
-            }
-            className="flex items-center gap-2 min-h-[44px] min-w-0"
-          >
-            <GraduationCap className="w-5 h-5 text-[#0A84FF] shrink-0" />
-            <span className="text-[15px] font-semibold text-on-surface truncate">
-              {activeBatch && !isMasterAdminCanvas ? activeBatch.name : 'Loyola PEM'}
-            </span>
-          </button>
+        <header className="lg:hidden h-[56px] sticky top-0 z-30 apple-chrome-bar border-b border-white/[0.08] px-3 sm:px-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {canShowTopBackButton && (
+              <AnimatedBackButton
+                label={backButtonLabel}
+                compactLabel="Back"
+                onClick={goBack}
+                ariaLabel={`Back to ${backButtonLabel}`}
+                className="min-h-[38px] px-2.5 text-[12.5px]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                isAdminView ? handleBackToMaster() : handleNavClick('faculty-dashboard')
+              }
+              className="flex items-center gap-2 min-h-[44px] min-w-0 px-1"
+            >
+              <GraduationCap className="w-5 h-5 text-[#0A84FF] shrink-0" />
+              <span className="text-[14.5px] font-bold uppercase tracking-[-0.015em] text-on-surface truncate">
+                {activeBatch && !isMasterAdminCanvas ? activeBatch.name : 'LOYOLA PEMP'}
+              </span>
+            </button>
+          </div>
 
           {isMasterAdminCanvas ? (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -502,25 +569,29 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     ? handleBackToMaster()
                     : handleNavClick('audit-log')
                 }
-                className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[9px] text-[12px] font-medium"
+                aria-label="Audit Trail"
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-2.5 rounded-[9px] text-[12px] font-medium ${
+                  activeView === 'audit-log'
+                    ? 'bg-[#0A84FF] text-white'
+                    : 'apple-btn-secondary'
+                }`}
               >
-                {activeView === 'audit-log' ? (
-                  <>
-                    <ArrowLeft className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>Batches</span>
-                  </>
-                ) : (
-                  <>
-                    <History className="w-3.5 h-3.5 text-[#0A84FF]" />
-                    <span>Audit Trail</span>
-                  </>
-                )}
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Audit</span>
               </button>
               <button
                 type="button"
-                onClick={() => handleNavClick('admin-settings')}
+                onClick={() =>
+                  activeView === 'admin-settings'
+                    ? handleBackToMaster()
+                    : handleNavClick('admin-settings')
+                }
                 aria-label="Admin settings"
-                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[9px] text-text-secondary hover:text-on-surface"
+                className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[9px] ${
+                  activeView === 'admin-settings'
+                    ? 'bg-[#0A84FF] text-white'
+                    : 'apple-btn-secondary text-text-secondary hover:text-on-surface'
+                }`}
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -538,7 +609,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] text-text-secondary hover:text-on-surface -mr-2"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] text-text-secondary hover:text-on-surface -mr-1"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -547,7 +618,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
 
         {!isMasterAdminCanvas && mobileMenuOpen && (
           <div
-            className="lg:hidden fixed inset-0 top-[54px] z-30 bg-black/65 backdrop-blur-sm flex flex-col"
+            className="lg:hidden fixed inset-0 top-[56px] z-30 bg-black/65 backdrop-blur-sm flex flex-col"
             onClick={(e) => {
               if (e.target === e.currentTarget) setMobileMenuOpen(false);
             }}
@@ -566,7 +637,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
                       handleNavClick('batch-overview');
                     }
                   }}
-                  className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13px] text-on-surface"
+                  className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2.5 text-[13.5px] text-on-surface"
                 >
                   {isAdminView && <option value="">All Batches (Master)</option>}
                   {batches.map((b) => (
@@ -610,7 +681,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
                       className={navLinkClass(activeView === 'qr-links')}
                     >
                       <QrCode className={iconClass(activeView === 'qr-links')} />
-                      <span>QR &amp; Links</span>
+                      <span>Batch QR</span>
                     </button>
                     <button
                       type="button"
@@ -643,6 +714,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     >
                       <Table2 className={iconClass(activeView === 'results-table')} />
                       <span>Results</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('audit-log')}
+                      className={navLinkClass(activeView === 'audit-log')}
+                    >
+                      <History className={iconClass(activeView === 'audit-log')} />
+                      <span>Audit Trail</span>
                     </button>
                     <button
                       type="button"
@@ -695,35 +774,84 @@ export function LayoutShell({ children }: LayoutShellProps) {
         )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
-          {children}
+          <AnimatePresence>
+            {!isOnline && (
+              <HaloPolishedNotification
+                key="offline-banner"
+                rimVariant="destructive"
+                politeness="alert"
+                slideFrom="top"
+                leadingIcon={<WifiOff className="w-4 h-4 text-[#fb7185]" />}
+                title="Connection Offline"
+                description="You are currently offline. Changes may wait or fail until your internet connection returns."
+                className="no-print mb-4"
+              />
+            )}
+          </AnimatePresence>
+          <div key={activeView} className="apple-sheet-enter">
+            {children}
+          </div>
         </main>
       </div>
 
-      {/* Floating Toast */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="no-print fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] apple-glass text-[13px] font-medium text-on-surface max-w-[calc(100vw-2rem)]"
-        >
-          {toast.tone === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-          ) : toast.tone === 'warning' ? (
-            <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
-          ) : (
-            <Info className="w-4 h-4 text-[#0A84FF] shrink-0" />
+      {/* Floating Glowing Notification */}
+      <div className="no-print pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-6 z-50 sm:w-full sm:max-w-md flex justify-end">
+        <AnimatePresence mode="wait">
+          {toast && (
+            <HaloPolishedNotification
+              key={toast.id}
+              messageKey={String(toast.id)}
+              className="pointer-events-auto"
+              rimVariant={
+                toast.tone === 'success'
+                  ? 'success'
+                  : toast.tone === 'warning'
+                    ? 'destructive'
+                    : 'default'
+              }
+              politeness={toast.tone === 'warning' ? 'alert' : 'status'}
+              slideFrom="bottom"
+              leadingIcon={
+                toast.tone === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                ) : toast.tone === 'warning' ? (
+                  <AlertTriangle className="w-4 h-4 text-[#fb7185]" />
+                ) : (
+                  <Info className="w-4 h-4 text-[#38bdf8]" />
+                )
+              }
+              title={toast.message}
+              description={toast.description}
+              onDismiss={dismissToast}
+              actions={
+                toast.actions && toast.actions.length > 0 ? (
+                  <>
+                    {toast.actions.map((action, idx) => (
+                      <button
+                        key={`${action.label}_${idx}`}
+                        type="button"
+                        onClick={() => {
+                          action.onClick();
+                          dismissToast();
+                        }}
+                        className={
+                          action.variant === 'danger'
+                            ? 'inline-flex items-center justify-center min-h-[32px] px-3 rounded-[8px] bg-rose-600 hover:bg-rose-500 text-white text-[12px] font-semibold transition-colors'
+                            : action.variant === 'secondary'
+                              ? 'inline-flex items-center justify-center min-h-[32px] px-3 rounded-[8px] bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[12px] font-medium transition-colors'
+                              : 'inline-flex items-center justify-center min-h-[32px] px-3 rounded-[8px] bg-[#0A84FF] hover:bg-[#2997FF] text-white text-[12px] font-semibold transition-colors'
+                        }
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </>
+                ) : undefined
+              }
+            />
           )}
-          <span>{toast.message}</span>
-          <button
-            type="button"
-            onClick={dismissToast}
-            className="text-text-secondary hover:text-on-surface ml-0.5 p-1 rounded-[6px]"
-            aria-label="Dismiss notification"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, History, Search } from 'lucide-react';
+import { History, Search } from 'lucide-react';
+import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 
 export function AuditLogView() {
-  const { auditLogs, batches, navigate, selectBatch } = usePortal();
+  const { auditLogs, batches, activeBatch, goBack } = usePortal();
   const [search, setSearch] = useState('');
 
   const batchMap = useMemo(() => new Map(batches.map((b) => [b.id, b.name])), [batches]);
@@ -25,24 +26,19 @@ export function AuditLogView() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="text-[12.5px] font-medium text-[#0A84FF]">
-            Append-Only Governance Record
+            Governance Record
           </span>
           <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
             Audit Trail ({auditLogs.length})
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            selectBatch(null);
-            navigate('universal-board');
-          }}
-          className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-[10px] text-[13px] font-medium"
-        >
-          <ArrowLeft className="w-4 h-4 text-[#0A84FF]" />
-          <span>Back to All Batches</span>
-        </button>
+        <AnimatedBackButton
+          label={`Back to ${activeBatch ? activeBatch.name : 'All Batches'}`}
+          compactLabel="Back"
+          onClick={goBack}
+          className="min-h-[38px] px-3.5 text-[13px]"
+        />
       </div>
 
       <div className="relative max-w-md">
