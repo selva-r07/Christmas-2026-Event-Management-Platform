@@ -1,0 +1,327 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Round 2 — AGENTXEC — AGENTOPS Evaluation Hub</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="638736aff3d06565===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#000000',
+        'on-background': '#F5F5F7',
+        'surface': '#1C1C1E',
+        'on-surface': '#F5F5F7',
+        'surface-secondary': '#2C2C2E',
+        'on-surface-secondary': '#F5F5F7',
+        'surface-elevated': '#3A3A3C',
+        'on-surface-elevated': '#F5F5F7',
+        'text-secondary': '#98989D',
+        'outline': '#38383A',
+        'primary': '#0A84FF',
+        'on-primary': '#1F1F1F',
+        'primary-muted': '#0A2A4A',
+        'on-primary-muted': '#64D2FF',
+        'success': '#30D158',
+        'on-success': '#000000',
+        'success-muted': '#0D2E18',
+        'on-success-muted': '#30D158',
+        'warning': '#FF9F0A',
+        'on-warning': '#000000',
+        'warning-muted': '#332004',
+        'on-warning-muted': '#FF9F0A',
+        'danger': '#FF453A',
+        'on-danger': '#000000',
+        'danger-muted': '#360E0C',
+        'on-danger-muted': '#FF453A',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen flex bg-background text-on-background" style="background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(10, 132, 255, 0.08), transparent 70%);">
+    <!-- Persistent Sidebar (Partition Mode absent in Round 2) -->
+    <aside class="hidden lg:flex w-60 shrink-0 bg-surface/90 border-r border-on-surface/10 min-h-screen flex-col justify-between p-gutter-md">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs">
+          <svg class="w-6 h-6 text-on-surface shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="3" width="11" height="11" rx="3" stroke="currentColor" stroke-width="1.75"></rect>
+            <rect x="10" y="10" width="11" height="11" rx="3" stroke="#0A84FF" stroke-width="1.75"></rect>
+          </svg>
+          <div>
+            <p class="font-headline text-title-md text-on-surface tracking-tight leading-none" data-design-text-token="title-md">AGENTOPS</p>
+            <p class="font-label text-label-sm text-text-secondary mt-0.5" data-design-text-token="label-sm">Evaluation Hub</p>
+          </div>
+        </div>
+
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Workspace</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+              <span data-design-text-token="label-lg">Overview</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg">Teams</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+              <span data-design-text-token="label-lg">Progress</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 1 · Closed</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">checklist</span>
+              <span data-design-text-token="label-lg">Round 1 Results</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 2 · AGENTXEC</p>
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded bg-surface-secondary/90 text-on-surface border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">terminal</span>
+              <span data-design-text-token="label-lg">AgentXec</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">leaderboard</span>
+              <span data-design-text-token="label-lg">Final Results</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-md border-t border-on-surface/10 px-gutter-sm">
+        <p class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Evaluate. Compare. Execute.</p>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-14 sticky top-0 z-20 border-b border-on-surface/10 px-gutter-xl flex items-center justify-between bg-background/80 backdrop-blur-xl shrink-0">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Round 2 Active · AGENTXEC · Shortlisted Teams Only</span>
+        </div>
+        <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Admin · Dr. Marcus Chen</span>
+      </header>
+
+      <main class="flex-1 px-gutter-xl py-gutter-xl max-w-6xl w-full grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
+        <!-- Shortlisted Teams List -->
+        <section class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-xl overflow-hidden">
+          <header class="px-gutter-md py-gutter-md border-b border-on-surface/10">
+            <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Round 2 · AGENTXEC</h1>
+            <p class="font-label text-label-md text-text-secondary mt-0.5" data-design-text-token="label-md">8 shortlisted teams</p>
+          </header>
+          <div class="divide-y divide-on-surface/10">
+            <button type="button" class="w-full text-left px-gutter-md py-3.5 bg-surface-secondary/60 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p class="font-mono text-mono-md text-on-primary-muted">AG-01 · AP-01</p>
+                <p class="font-title text-title-md text-on-surface">Neural Architects</p>
+                <p class="font-label text-label-sm text-success mt-0.5">Submitted · R1: 46 / 50</p>
+              </div>
+              <span class="font-title text-title-md text-on-surface tabular-nums">92 / 100</span>
+            </button>
+            <button type="button" class="w-full text-left px-gutter-md py-3.5 hover:bg-surface-secondary/40 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p class="font-mono text-mono-md text-primary">AG-05 · AP-05</p>
+                <p class="font-title text-title-md text-on-surface">Visionary Agents</p>
+                <p class="font-label text-label-sm text-success mt-0.5">Submitted · R1: 45 / 50</p>
+              </div>
+              <span class="font-title text-title-md text-on-surface tabular-nums">89 / 100</span>
+            </button>
+            <button type="button" class="w-full text-left px-gutter-md py-3.5 hover:bg-surface-secondary/40 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p class="font-mono text-mono-md text-primary">AG-03 · AP-03</p>
+                <p class="font-title text-title-md text-on-surface">AI Mavericks</p>
+                <p class="font-label text-label-sm text-warning mt-0.5">Pending · R1: 44 / 50</p>
+              </div>
+              <span class="font-title text-title-md text-text-secondary tabular-nums">— / 100</span>
+            </button>
+            <button type="button" class="w-full text-left px-gutter-md py-3.5 hover:bg-surface-secondary/40 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p class="font-mono text-mono-md text-primary">AG-02 · AP-02</p>
+                <p class="font-title text-title-md text-on-surface">Data Titans</p>
+                <p class="font-label text-label-sm text-success mt-0.5">Submitted · R1: 42 / 50</p>
+              </div>
+              <span class="font-title text-title-md text-on-surface tabular-nums">84 / 100</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Round 2 Evaluation Form -->
+        <section class="lg:col-span-2 flex flex-col gap-gutter-md">
+          <!-- Combined Score Header -->
+          <div class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] rounded-xl p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md" style="background-image: radial-gradient(circle at 100% 0%, rgba(10, 132, 255, 0.08), transparent 60%);">
+            <div>
+              <div class="flex items-center gap-gutter-sm">
+                <span class="font-mono text-mono-md text-primary">AG-01</span>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10">AP-01</span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-muted text-on-success-muted font-label text-label-sm">Project Submitted</span>
+              </div>
+              <h2 class="font-headline text-headline-lg text-on-surface mt-1" data-design-text-token="headline-lg">Neural Architects</h2>
+            </div>
+
+            <div class="flex items-center gap-gutter-lg">
+              <div>
+                <p class="font-label text-label-sm text-text-secondary">Round 1 (Preserved)</p>
+                <p class="font-headline text-headline-md text-on-surface tabular-nums">46 / 50</p>
+              </div>
+              <div>
+                <p class="font-label text-label-sm text-text-secondary">Round 2</p>
+                <p class="font-headline text-headline-md text-primary tabular-nums"><span id="r2-score">46</span> / 50</p>
+              </div>
+              <div>
+                <p class="font-label text-label-sm text-text-secondary">Combined</p>
+                <p class="font-headline text-headline-lg text-on-surface tabular-nums"><span id="combined-score">92</span> / 100</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6 Criteria -->
+          <div class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-xl p-gutter-lg divide-y divide-on-surface/10">
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c1" class="font-title text-title-md text-on-surface">Functional Implementation of AI Agent</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 15 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c1" type="number" min="0" max="15" step="0.5" value="14" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 15</span>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c2" class="font-title text-title-md text-on-surface">Agent Workflow and Orchestration</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 10 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c2" type="number" min="0" max="10" step="0.5" value="9" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 10</span>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c3" class="font-title text-title-md text-on-surface">Problem-Solving Effectiveness</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 10 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c3" type="number" min="0" max="10" step="0.5" value="9.5" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 10</span>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c4" class="font-title text-title-md text-on-surface">Technical Execution and Integration</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 5 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c4" type="number" min="0" max="5" step="0.5" value="4.5" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 5</span>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c5" class="font-title text-title-md text-on-surface">Demonstration and Explanation</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 5 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c5" type="number" min="0" max="5" step="0.5" value="4.5" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 5</span>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-gutter-md">
+              <div>
+                <label for="r2c6" class="font-title text-title-md text-on-surface">Innovation and Practical Applicability</label>
+                <p class="font-label text-label-md text-text-secondary">Maximum 5 marks</p>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <input id="r2c6" type="number" min="0" max="5" step="0.5" value="4.5" class="r2-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                <span class="font-label text-label-lg text-text-secondary tabular-nums w-12">/ 5</span>
+              </div>
+            </div>
+
+            <div class="pt-4 flex flex-wrap items-center justify-between gap-gutter-md">
+              <span class="font-label text-label-md text-text-secondary">Optional remarks saved with evaluation</span>
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" class="min-h-10 px-gutter-md rounded bg-surface-secondary text-on-surface-secondary border border-on-surface/10 font-label text-label-lg hover:bg-surface-elevated">Save Draft</button>
+                <button type="button" class="min-h-10 px-gutter-md rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-90">Submit Round 2</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

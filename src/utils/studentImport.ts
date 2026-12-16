@@ -1,0 +1,105 @@
+import * as XLSX from 'xlsx';
+
+export interface ImportedStudentDraft {
+  regNo: string;
+  name: string;
+  email: string;
+  mobile: string;
+  projectTitle: string;
+  projectDomain: string;
+  guideName: string;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function isValidInstitutionalEmail(email: string): boolean {
+  return EMAIL_PATTERN.test(email.trim().toLowerCase());
+}
+
+export function normalizeStudentHeaderKey(header: string): string {
+  return header
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+export async function parseStudentRosterFile(file: File): Promise<{
+  students: ImportedStudentDraft[];
+  skippedRows: number;
+}> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array' });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) {
+    return { students: [], skippedRows: 0 };
+  }
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    defval: '',
+  });
+
+  const students: ImportedStudentDraft[] = [];
+  let skippedRows = 0;
+  const seenEmails = new Set<string>();
+
+  for (const row of rawRows) {
+    const normalized: Record<string, string> = {};
+    for (const [key, val] of Object.entries(row)) {
+      normalized[normalizeStudentHeaderKey(key)] = String(val ?? '').trim();
+    }
+
+    const regNo = (
+      normalized.regno ||
+      normalized.regnumber ||
+      normalized.registrationnumber ||
+      normalized.deptno ||
+      normalized.departmentnumber ||
+      normalized.rollno ||
+      normalized.id ||
+      ''
+    )
+      .trim()
+      .toUpperCase();
+
+    const name = (
+      normalized.name ||
+      normalized.studentname ||
+      normalized.fullname ||
+      ''
+    ).trim();
+
+    let email = (
+      normalized.email ||
+      normalized.collegeemail ||
+      normalized.officialemail ||
+      normalized.mail ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!email && regNo) {
+      email = `${regNo.toLowerCase()}@loyolacollege.edu`;
+    }
+
+    if (!regNo || !name || !isValidInstitutionalEmail(email) || seenEmails.has(email)) {
+      skippedRows += 1;
+      continue;
+    }
+
+    seenEmails.add(email);
+
+    students.push({
+      regNo,
+      name,
+      email,
+      mobile: (normalized.mobile || normalized.phone || normalized.contact || '').trim(),
+      projectTitle: (normalized.projecttitle || normalized.title || normalized.project || '').trim(),
+      projectDomain: (normalized.domain || normalized.projectdomain || normalized.area || '').trim(),
+      guideName: (normalized.guide || normalized.guidename || normalized.mentor || '').trim(),
+    });
+  }
+
+  return { students, skippedRows };
+}

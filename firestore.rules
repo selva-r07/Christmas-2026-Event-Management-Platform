@@ -1,0 +1,566 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedGoogleUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 200;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 200
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
+    }
+
+    // Production allowlist placeholder (later restrict to 3 main admin Google emails)
+    function isProductionMainAdminEmail() {
+      return userEmail() in ['sylvesterjones557@gmail.com'];
+    }
+
+    function isAdmin() {
+      return isVerifiedGoogleUser() && (
+        isProductionMainAdminEmail()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBatchOwnerAdmin(batchId) {
+      let b = get(/databases/$(database)/documents/batches/$(batchId)).data;
+      return isAdmin()
+        && exists(/databases/$(database)/documents/batches/$(batchId))
+        && (
+          b.ownerAdminUid == request.auth.uid
+          || b.ownerAdminEmail == userEmail()
+          || isProductionMainAdminEmail()
+        );
+    }
+
+    function isActiveBatchStaff(batchId) {
+      let b = get(/databases/$(database)/documents/batches/$(batchId)).data;
+      return isVerifiedGoogleUser()
+        && exists(/databases/$(database)/documents/batches/$(batchId))
+        && b.adminSessionActive == true
+        && userEmail() in b.staffEmails;
+    }
+
+    function isBatchEvaluationOpen(batchId) {
+      let b = get(/databases/$(database)/documents/batches/$(batchId)).data;
+      return exists(/databases/$(database)/documents/batches/$(batchId))
+        && b.evaluationOpen == true;
+    }
+
+    function isBatchStaffSlot(batchId, staffId) {
+      let staffDoc = get(/databases/$(database)/documents/batches/$(batchId)/staff/$(staffId)).data;
+      return isActiveBatchStaff(batchId)
+        && exists(/databases/$(database)/documents/batches/$(batchId)/staff/$(staffId))
+        && staffDoc.active == true
+        && staffDoc.email == userEmail();
+    }
+
+    // Entity validators (Validation Blueprints)
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPortalConfig(data) {
+      return data.keys().hasAll([
+          'portalTitle', 'departmentName', 'institutionName', 'description',
+          'academicTermLabel', 'activeBatchCount', 'activeFacultyCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'portalTitle', 'departmentName', 'institutionName', 'description',
+          'academicTermLabel', 'activeBatchCount', 'activeFacultyCount', 'updatedAt'
+        ])
+        && data.portalTitle is string && data.portalTitle.size() >= 1 && data.portalTitle.size() <= 120
+        && data.departmentName is string && data.departmentName.size() >= 1 && data.departmentName.size() <= 160
+        && data.institutionName is string && data.institutionName.size() >= 1 && data.institutionName.size() <= 160
+        && data.description is string && data.description.size() <= 1200
+        && data.academicTermLabel is string && data.academicTermLabel.size() <= 80
+        && data.activeBatchCount is int && data.activeBatchCount >= 0 && data.activeBatchCount <= 200
+        && data.activeFacultyCount is int && data.activeFacultyCount >= 0 && data.activeFacultyCount <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFacultyProfile(data) {
+      return data.keys().hasAll([
+          'id', 'batchId', 'name', 'designation', 'email', 'department', 'phone',
+          'uid', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchId', 'name', 'designation', 'email', 'department', 'phone',
+          'uid', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id in ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 120
+        && isValidEmail(data.email)
+        && data.department is string && data.department.size() <= 140
+        && data.phone is string && data.phone.size() <= 24
+        && data.uid is string && data.uid.size() <= 128
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'program', 'startYear', 'endYear', 'status', 'description',
+          'ownerAdminUid', 'ownerAdminEmail', 'adminSessionActive', 'evaluationOpen', 'staffEmails',
+          'studentCount', 'reviewCount', 'registrationLinkOpen', 'registrationLinkToken',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'program', 'startYear', 'endYear', 'status', 'description',
+          'ownerAdminUid', 'ownerAdminEmail', 'adminSessionActive', 'evaluationOpen', 'staffEmails',
+          'studentCount', 'reviewCount', 'registrationLinkOpen', 'registrationLinkToken',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.program is string && data.program.size() >= 1 && data.program.size() <= 120
+        && data.startYear is int && data.startYear >= 2000 && data.startYear <= 2100
+        && data.endYear is int && data.endYear >= 2000 && data.endYear <= 2100
+        && data.status in ['active', 'archived']
+        && data.description is string && data.description.size() <= 600
+        && isValidId(data.ownerAdminUid)
+        && isValidEmail(data.ownerAdminEmail)
+        && data.adminSessionActive is bool
+        && data.evaluationOpen is bool
+        && data.staffEmails is list && data.staffEmails.size() <= 7
+        && (data.staffEmails.size() == 0 || (data.staffEmails[0] is string && data.staffEmails[0].size() <= 200))
+        && data.studentCount is int && data.studentCount >= 0 && data.studentCount <= 1000
+        && data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100
+        && data.registrationLinkOpen is bool
+        && data.registrationLinkToken is string && data.registrationLinkToken.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll([
+          'id', 'batchId', 'regNo', 'name', 'email', 'mobile',
+          'projectTitle', 'projectDomain', 'guideName',
+          'registrationStatus', 'registeredAt', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchId', 'regNo', 'name', 'email', 'mobile',
+          'projectTitle', 'projectDomain', 'guideName',
+          'registrationStatus', 'registeredAt', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 64
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && data.regNo is string && data.regNo.size() >= 2 && data.regNo.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.mobile is string && data.mobile.size() <= 24
+        && data.projectTitle is string && data.projectTitle.size() <= 240
+        && data.projectDomain is string && data.projectDomain.size() <= 120
+        && data.guideName is string && data.guideName.size() <= 120
+        && data.registrationStatus in ['Pending', 'Registered']
+        && (data.registeredAt == null || data.registeredAt is timestamp)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'id', 'batchId', 'order', 'title', 'description', 'scheduledDate',
+          'minIntervalDays', 'status', 'submissionLinkOpen', 'submissionLinkToken',
+          'formFields', 'carryForwardFields', 'markingScheme', 'totalMaxMarks',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchId', 'order', 'title', 'description', 'scheduledDate',
+          'minIntervalDays', 'status', 'submissionLinkOpen', 'submissionLinkToken',
+          'formFields', 'carryForwardFields', 'markingScheme', 'totalMaxMarks',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && data.order is int && data.order >= 0 && data.order <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 1000
+        && data.scheduledDate is string && data.scheduledDate.size() <= 32
+        && data.minIntervalDays is int && data.minIntervalDays >= 1 && data.minIntervalDays <= 180
+        && data.status in ['draft', 'published', 'closed']
+        && data.submissionLinkOpen is bool
+        && data.submissionLinkToken is string && data.submissionLinkToken.size() <= 64
+        && data.formFields is list && data.formFields.size() <= 40
+        && (data.formFields.size() == 0 || data.formFields[0] is map)
+        && data.carryForwardFields is list && data.carryForwardFields.size() <= 30
+        && (data.carryForwardFields.size() == 0 || data.carryForwardFields[0] is map)
+        && data.markingScheme is list && data.markingScheme.size() <= 20
+        && (data.markingScheme.size() == 0 || data.markingScheme[0] is map)
+        && data.totalMaxMarks is number && data.totalMaxMarks >= 0 && data.totalMaxMarks <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewSubmission(data) {
+      return data.keys().hasAll([
+          'id', 'batchId', 'reviewId', 'studentId', 'regNo',
+          'studentName', 'studentEmail', 'answers', 'uploadedFiles',
+          'submittedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchId', 'reviewId', 'studentId', 'regNo',
+          'studentName', 'studentEmail', 'answers', 'uploadedFiles',
+          'submittedAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 128
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && isValidId(data.reviewId) && data.reviewId.size() <= 80
+        && isValidId(data.studentId) && data.studentId.size() <= 64
+        && data.id == data.reviewId + '_' + data.studentId
+        && data.regNo is string && data.regNo.size() >= 2 && data.regNo.size() <= 32
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && isValidEmail(data.studentEmail)
+        && data.answers is map
+        && data.uploadedFiles is list && data.uploadedFiles.size() <= 10
+        && (data.uploadedFiles.size() == 0 || data.uploadedFiles[0] is map)
+        && data.submittedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFacultyEvaluation(data) {
+      return data.keys().hasAll([
+          'id', 'batchId', 'reviewId', 'studentId', 'facultyId',
+          'facultyEmail', 'facultyName', 'status', 'criterionScores',
+          'totalMarks', 'maxMarks', 'remarks', 'createdAt', 'updatedAt', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchId', 'reviewId', 'studentId', 'facultyId',
+          'facultyEmail', 'facultyName', 'status', 'criterionScores',
+          'totalMarks', 'maxMarks', 'remarks', 'createdAt', 'updatedAt', 'submittedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 128
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && isValidId(data.reviewId) && data.reviewId.size() <= 80
+        && isValidId(data.studentId) && data.studentId.size() <= 64
+        && data.facultyId in ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
+        && data.id == data.reviewId + '_' + data.studentId + '_' + data.facultyId
+        && isValidEmail(data.facultyEmail)
+        && data.facultyName is string && data.facultyName.size() >= 1 && data.facultyName.size() <= 120
+        && data.status in ['Draft', 'Submitted']
+        && data.criterionScores is map
+        && data.totalMarks is number && data.totalMarks >= 0 && data.totalMarks <= 1000
+        && data.maxMarks is number && data.maxMarks >= 0 && data.maxMarks <= 1000
+        && data.remarks is string && data.remarks.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.submittedAt == null || data.submittedAt is timestamp);
+    }
+
+    function isValidLinkToken(data) {
+      return data.keys().hasAll([
+          'token', 'batchId', 'batchName', 'mode', 'reviewId', 'reviewTitle',
+          'isOpen', 'expiresAtIso', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'token', 'batchId', 'batchName', 'mode', 'reviewId', 'reviewTitle',
+          'isOpen', 'expiresAtIso', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.token) && data.token.size() >= 20 && data.token.size() <= 64
+        && isValidId(data.batchId) && data.batchId.size() <= 80
+        && data.batchName is string && data.batchName.size() >= 1 && data.batchName.size() <= 120
+        && data.mode in ['registration', 'review']
+        && data.reviewId is string && data.reviewId.size() <= 80
+        && data.reviewTitle is string && data.reviewTitle.size() <= 120
+        && data.isOpen is bool
+        && data.expiresAtIso is string && data.expiresAtIso.size() <= 64
+        && isValidEmail(data.createdByEmail)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'batchId', 'action', 'actorEmail', 'reason', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'batchId', 'action', 'actorEmail', 'reason', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && data.batchId is string && data.batchId.size() <= 80
+        && data.action in [
+          'manage_batch', 'manage_student', 'import_students', 'manage_review',
+          'toggle_link', 'manage_faculty', 'save_evaluation_draft', 'submit_evaluation',
+          'reopen_evaluation', 'export_report', 'sign_in', 'sign_out'
+        ]
+        && isValidEmail(data.actorEmail)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 600
+        && data.details is string && data.details.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // Connection probe
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Admins (Testing Mode: any verified Google account signing in as Admin can register own /admins/{uid};
+    // switch to `isAdmin()` only on `create` once the 3 production admin emails are finalized)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedGoogleUser() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid)
+        && isVerifiedGoogleUser()
+        && request.auth.uid == adminUid
+        && isValidAdminUser(incoming())
+        && incoming().uid == adminUid
+        && incoming().email == userEmail()
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminUid) && isAdmin() && adminUid != request.auth.uid;
+    }
+
+    // Public portal metadata
+    match /portalConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'public';
+      allow list: if false;
+      allow create, update: if isValidId(configId) && configId == 'public' && isAdmin() && isValidPortalConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Academic Batches -> Staff / Students / Reviews / Submissions / Evaluations
+    match /batches/{batchId} {
+      allow get: if isValidId(batchId) && (
+        (isAdmin() && (existing().ownerAdminUid == request.auth.uid || existing().ownerAdminEmail == userEmail() || isProductionMainAdminEmail()))
+        || (isVerifiedGoogleUser() && userEmail() in existing().staffEmails)
+      );
+      allow list: if (
+        isAdmin() && (resource.data.ownerAdminUid == request.auth.uid || resource.data.ownerAdminEmail == userEmail() || isProductionMainAdminEmail())
+      ) || (
+        isVerifiedGoogleUser() && userEmail() in resource.data.staffEmails
+      );
+      allow create: if isValidId(batchId) && isAdmin() && isValidBatch(incoming())
+        && incoming().id == batchId
+        && incoming().ownerAdminUid == request.auth.uid
+        && incoming().ownerAdminEmail == userEmail()
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(batchId) && isBatchOwnerAdmin(batchId) && isValidBatch(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerAdminUid == existing().ownerAdminUid
+        && incoming().ownerAdminEmail == existing().ownerAdminEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(batchId) && isBatchOwnerAdmin(batchId);
+
+      // Per-Batch Staff Panel (max 7: f1..f7)
+      match /staff/{staffId} {
+        allow get: if isValidId(batchId) && isValidId(staffId) && (
+          isBatchOwnerAdmin(batchId)
+          || (isActiveBatchStaff(batchId) && resource != null && existing().email == userEmail())
+        );
+        allow list: if isBatchOwnerAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.email == userEmail());
+        allow create: if isValidId(batchId) && isValidId(staffId)
+          && staffId in ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']
+          && isBatchOwnerAdmin(batchId) && isValidFacultyProfile(incoming())
+          && incoming().id == staffId && incoming().batchId == batchId
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(batchId) && isValidId(staffId) && isValidFacultyProfile(incoming()) && (
+          (isBatchOwnerAdmin(batchId)
+            && incoming().id == existing().id && incoming().batchId == existing().batchId
+            && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time)
+          || (isActiveBatchStaff(batchId)
+            && existing().email == userEmail()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
+            && incoming().uid == request.auth.uid
+            && incoming().updatedAt == request.time)
+        );
+        allow delete: if isValidId(batchId) && isValidId(staffId) && isBatchOwnerAdmin(batchId);
+      }
+
+      match /students/{studentId} {
+        allow get: if isValidId(batchId) && isValidId(studentId) && (
+          isBatchOwnerAdmin(batchId)
+          || isActiveBatchStaff(batchId)
+          || (resource != null && isVerifiedGoogleUser() && existing().email == userEmail())
+        );
+        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.email == userEmail());
+        allow create: if isValidId(batchId) && isValidId(studentId)
+          && isBatchOwnerAdmin(batchId) && isValidStudent(incoming())
+          && incoming().id == studentId && incoming().batchId == batchId
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(batchId) && isValidId(studentId) && isValidStudent(incoming()) && (
+          (isBatchOwnerAdmin(batchId)
+            && incoming().id == existing().id && incoming().batchId == existing().batchId
+            && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time)
+          || (isVerifiedGoogleUser()
+            && existing().email == userEmail()
+            && existing().active == true
+            && exists(/databases/$(database)/documents/batches/$(batchId))
+            && get(/databases/$(database)/documents/batches/$(batchId)).data.registrationLinkOpen == true
+            && incoming().id == existing().id
+            && incoming().batchId == existing().batchId
+            && incoming().regNo == existing().regNo
+            && incoming().name == existing().name
+            && incoming().email == existing().email
+            && incoming().active == existing().active
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().registrationStatus == 'Registered'
+            && incoming().registeredAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'mobile', 'projectTitle', 'projectDomain', 'guideName',
+              'registrationStatus', 'registeredAt', 'updatedAt'
+            ]))
+        );
+        allow delete: if isValidId(batchId) && isValidId(studentId) && isBatchOwnerAdmin(batchId);
+      }
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(batchId) && isValidId(reviewId) && (
+          isBatchOwnerAdmin(batchId)
+          || isActiveBatchStaff(batchId)
+          || (resource != null && isVerifiedGoogleUser() && (existing().submissionLinkOpen == true || existing().status == 'published'))
+        );
+        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId);
+        allow create: if isValidId(batchId) && isValidId(reviewId)
+          && isBatchOwnerAdmin(batchId) && isValidReview(incoming())
+          && incoming().id == reviewId && incoming().batchId == batchId
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(batchId) && isValidId(reviewId)
+          && isBatchOwnerAdmin(batchId) && isValidReview(incoming())
+          && incoming().id == existing().id && incoming().batchId == existing().batchId
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+        allow delete: if isValidId(batchId) && isValidId(reviewId) && isBatchOwnerAdmin(batchId);
+      }
+
+      match /submissions/{submissionId} {
+        allow get: if isValidId(batchId) && isValidId(submissionId) && (
+          isBatchOwnerAdmin(batchId)
+          || isActiveBatchStaff(batchId)
+          || (resource != null && isVerifiedGoogleUser() && existing().studentEmail == userEmail())
+        );
+        allow list: if isBatchOwnerAdmin(batchId) || isActiveBatchStaff(batchId) || (isVerifiedGoogleUser() && resource.data.studentEmail == userEmail());
+        allow create: if isValidId(batchId) && isValidId(submissionId)
+          && isValidReviewSubmission(incoming())
+          && incoming().id == submissionId && incoming().batchId == batchId
+          && incoming().submittedAt == request.time && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId))
+          && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId))
+          && (
+            isBatchOwnerAdmin(batchId)
+            || (isVerifiedGoogleUser()
+              && incoming().studentEmail == userEmail()
+              && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId)).data.submissionLinkOpen == true
+              && get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.email == userEmail()
+              && get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.active == true
+              && incoming().studentName == get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.name
+              && incoming().regNo == get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.regNo)
+          );
+        allow update: if isValidId(batchId) && isValidId(submissionId)
+          && isValidReviewSubmission(incoming())
+          && incoming().id == existing().id && incoming().batchId == existing().batchId
+          && incoming().reviewId == existing().reviewId && incoming().studentId == existing().studentId
+          && incoming().studentEmail == existing().studentEmail
+          && incoming().studentName == existing().studentName && incoming().regNo == existing().regNo
+          && incoming().submittedAt == existing().submittedAt && incoming().updatedAt == request.time
+          && (
+            isBatchOwnerAdmin(batchId)
+            || (isVerifiedGoogleUser()
+              && existing().studentEmail == userEmail()
+              && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(existing().reviewId)).data.submissionLinkOpen == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'uploadedFiles', 'updatedAt']))
+          );
+        allow delete: if isValidId(batchId) && isValidId(submissionId) && isBatchOwnerAdmin(batchId);
+      }
+
+      match /evaluations/{evalId} {
+        allow get: if isValidId(batchId) && isValidId(evalId) && (
+          isBatchOwnerAdmin(batchId)
+          || (isActiveBatchStaff(batchId) && resource != null && existing().facultyEmail == userEmail())
+        );
+        allow list: if isBatchOwnerAdmin(batchId) || (isActiveBatchStaff(batchId) && resource.data.facultyEmail == userEmail());
+        allow create: if isValidId(batchId) && isValidId(evalId)
+          && isValidFacultyEvaluation(incoming())
+          && incoming().id == evalId && incoming().batchId == batchId
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(incoming().reviewId))
+          && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId))
+          && (
+            isBatchOwnerAdmin(batchId)
+            || (isBatchEvaluationOpen(batchId)
+              && isBatchStaffSlot(batchId, incoming().facultyId)
+              && incoming().facultyEmail == userEmail())
+          );
+        allow update: if isValidId(batchId) && isValidId(evalId)
+          && isValidFacultyEvaluation(incoming())
+          && incoming().id == existing().id && incoming().batchId == existing().batchId
+          && incoming().reviewId == existing().reviewId && incoming().studentId == existing().studentId
+          && incoming().facultyId == existing().facultyId && incoming().facultyEmail == existing().facultyEmail
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && (
+            isBatchOwnerAdmin(batchId)
+            || (isBatchEvaluationOpen(batchId)
+              && isBatchStaffSlot(batchId, existing().facultyId)
+              && existing().facultyEmail == userEmail()
+              && existing().status != 'Submitted'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'criterionScores', 'totalMarks', 'maxMarks', 'remarks',
+                'facultyName', 'updatedAt', 'submittedAt'
+              ]))
+          );
+        allow delete: if isValidId(batchId) && isValidId(evalId) && isBatchOwnerAdmin(batchId);
+      }
+    }
+
+    // Temporary QR / link states (zero student PII)
+    match /linkTokens/{token} {
+      allow get: if isValidId(token) && token.size() >= 20;
+      allow list: if isAdmin();
+      allow create: if isValidId(token) && token.size() >= 20 && isAdmin()
+        && isValidLinkToken(incoming()) && incoming().token == token
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(token) && token.size() >= 20 && isAdmin()
+        && isValidLinkToken(incoming()) && incoming().token == existing().token
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(token) && token.size() >= 20 && isAdmin();
+    }
+
+    // Append-only Audit Log
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorEmail == userEmail()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

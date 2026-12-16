@@ -1,0 +1,596 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Lock,
+  Save,
+  Search,
+  Send,
+} from 'lucide-react';
+import { usePortal } from '../context/PortalContext';
+import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
+
+export function FacultyEvaluateView() {
+  const {
+    activeBatch,
+    matchedFaculty,
+    students,
+    reviews,
+    submissions,
+    evaluations,
+    selectedReviewId,
+    setSelectedReviewId,
+    selectedStudentId,
+    setSelectedStudentId,
+    saveEvaluationDraft,
+    submitEvaluation,
+  } = usePortal();
+
+  const [search, setSearch] = useState('');
+  const [criterionScores, setCriterionScores] = useState<Record<string, number>>({});
+  const [remarks, setRemarks] = useState('');
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const activeStudents = useMemo(
+    () => students.filter((s) => s.active),
+    [students]
+  );
+
+  const selectedReview = useMemo(
+    () => reviews.find((r) => r.id === selectedReviewId) ?? reviews[0] ?? null,
+    [reviews, selectedReviewId]
+  );
+
+  const selectedStudent = useMemo(() => {
+    if (selectedStudentId) {
+      const found = activeStudents.find((s) => s.id === selectedStudentId);
+      if (found) return found;
+    }
+    return activeStudents[0] ?? null;
+  }, [activeStudents, selectedStudentId]);
+
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return activeStudents;
+    return activeStudents.filter(
+      (s) =>
+        s.regNo.toLowerCase().includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        s.projectTitle.toLowerCase().includes(q)
+    );
+  }, [activeStudents, search]);
+
+  const currentSubmission = useMemo(() => {
+    if (!selectedReview || !selectedStudent) return null;
+    return (
+      submissions.find(
+        (s) => s.reviewId === selectedReview.id && s.studentId === selectedStudent.id
+      ) ?? null
+    );
+  }, [selectedReview, selectedStudent, submissions]);
+
+  const existingEvaluation = useMemo(() => {
+    if (!selectedReview || !selectedStudent || !matchedFaculty) return null;
+    return (
+      evaluations.find(
+        (e) =>
+          e.reviewId === selectedReview.id &&
+          e.studentId === selectedStudent.id &&
+          e.facultyId === matchedFaculty.id
+      ) ?? null
+    );
+  }, [evaluations, matchedFaculty, selectedReview, selectedStudent]);
+
+  // Hydrate grading controls whenever student / review / saved record changes
+  useEffect(() => {
+    if (!selectedReview) {
+      setCriterionScores({});
+      setRemarks('');
+      return;
+    }
+    const baseScores: Record<string, number> = {};
+    for (const crit of selectedReview.markingScheme) {
+      baseScores[crit.id] = existingEvaluation?.criterionScores?.[crit.id] ?? 0;
+    }
+    setCriterionScores(baseScores);
+    setRemarks(existingEvaluation?.remarks ?? '');
+  }, [existingEvaluation, selectedReview, selectedStudent?.id]);
+
+  // Carried-forward read-only answers from prior reviews for this student
+  const carriedForwardItems = useMemo(() => {
+    if (!selectedReview || !selectedStudent) return [];
+    return (selectedReview.carryForwardFields ?? []).map((refItem) => {
+      const priorSub = submissions.find(
+        (s) =>
+          s.reviewId === refItem.sourceReviewId && s.studentId === selectedStudent.id
+      );
+      const rawAnswer = priorSub?.answers?.[refItem.fieldId];
+      const priorFile = priorSub?.uploadedFiles?.find(
+        (f) => f.fieldId === refItem.fieldId
+      );
+      return {
+        ...refItem,
+        value:
+          rawAnswer !== undefined && String(rawAnswer).trim() !== ''
+            ? String(rawAnswer)
+            : priorFile
+            ? priorFile.fileName
+            : 'No response recorded',
+        fileUrl: priorFile?.downloadUrl,
+      };
+    });
+  }, [selectedReview, selectedStudent, submissions]);
+
+  if (!activeBatch) {
+    return (
+      <div className="apple-card rounded-[20px] p-8 text-center text-[14px] text-text-secondary">
+        Select an academic batch to start evaluating students.
+      </div>
+    );
+  }
+
+  if (!selectedReview) {
+    return (
+      <div className="apple-card rounded-[20px] p-8 text-center text-[14px] text-text-secondary">
+        No reviews configured for {activeBatch.name}.
+      </div>
+    );
+  }
+
+  const maxMarks = computeMarkingSchemeTotal(selectedReview.markingScheme);
+  const liveTotal = computeEvaluationTotal(criterionScores, selectedReview.markingScheme);
+  const isSubmittedLocked = existingEvaluation?.status === 'Submitted';
+  const evaluationPaused = !activeBatch.evaluationOpen;
+  const gradingLocked = isSubmittedLocked || evaluationPaused;
+
+  const handleScoreChange = (critId: string, maxVal: number, raw: number) => {
+    if (gradingLocked) return;
+    const clamped = Math.max(0, Math.min(maxVal, Number.isFinite(raw) ? raw : 0));
+    const rounded = Math.round(clamped * 2) / 2;
+    setCriterionScores((prev) => ({ ...prev, [critId]: rounded }));
+  };
+
+  const handleSaveDraft = async () => {
+    if (!selectedStudent || gradingLocked) return;
+    setSavingDraft(true);
+    try {
+      await saveEvaluationDraft({
+        batchId: activeBatch.id,
+        reviewId: selectedReview.id,
+        studentId: selectedStudent.id,
+        criterionScores,
+        remarks,
+      });
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleSubmitFinal = async () => {
+    if (!selectedStudent || gradingLocked) return;
+    setSubmitting(true);
+    try {
+      await submitEvaluation({
+        batchId: activeBatch.id,
+        reviewId: selectedReview.id,
+        studentId: selectedStudent.id,
+        criterionScores,
+        remarks,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <span className="text-[12.5px] font-medium text-[#0A84FF]">
+            {activeBatch.name} · {matchedFaculty?.name || 'Staff Evaluator'}
+          </span>
+          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
+            Evaluate Marks — {selectedReview.title}
+          </h1>
+        </div>
+
+        <select
+          value={selectedReview.id}
+          onChange={(e) => setSelectedReviewId(e.target.value)}
+          className="rounded-[10px] bg-black/50 border border-white/[0.12] px-3.5 py-2 text-[13.5px] text-on-surface min-h-[40px]"
+        >
+          {reviews.map((rev) => (
+            <option key={rev.id} value={rev.id}>
+              {rev.title} ({rev.totalMaxMarks} marks)
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {evaluationPaused && (
+        <div
+          role="status"
+          className="rounded-[16px] bg-warning/10 border border-warning/30 px-4 py-3.5 flex items-start gap-3 text-[13.5px] text-warning"
+        >
+          <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            Evaluation is currently turned <strong>OFF</strong> by the Batch Administrator. You can inspect student details and submitted documents below; mark entry unlocks automatically when the Admin turns Evaluation ON.
+          </span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Student Selector */}
+        <aside className="lg:col-span-4 apple-card rounded-[18px] p-3.5 flex flex-col gap-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-text-secondary absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter students..."
+              className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] pl-9 pr-3 py-2 text-[13px] text-on-surface"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1 max-h-[65vh] overflow-y-auto pr-1">
+            {filteredStudents.map((st) => {
+              const isSelected = selectedStudent?.id === st.id;
+              const ev = matchedFaculty
+                ? evaluations.find(
+                    (e) =>
+                      e.reviewId === selectedReview.id &&
+                      e.studentId === st.id &&
+                      e.facultyId === matchedFaculty.id
+                  )
+                : undefined;
+              const hasSub = submissions.some(
+                (s) => s.reviewId === selectedReview.id && s.studentId === st.id
+              );
+
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSelectedStudentId(st.id)}
+                  className={`w-full text-left rounded-[11px] px-3 py-2.5 transition-colors flex items-center justify-between gap-2 ${
+                    isSelected
+                      ? 'bg-[#0A84FF]/15 border border-[#0A84FF]/40'
+                      : 'hover:bg-white/[0.05] border border-transparent'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-mono">
+                      <span className="text-[#0A84FF]">{st.regNo}</span>
+                      <span className="text-white/20">·</span>
+                      <span className={hasSub ? 'text-success' : 'text-text-secondary'}>
+                        {hasSub ? 'Submitted' : 'No form'}
+                      </span>
+                    </div>
+                    <p className="text-[13.5px] font-medium text-on-surface truncate">
+                      {st.name}
+                    </p>
+                  </div>
+
+                  {ev && (
+                    <span
+                      className={`text-[12px] font-mono tabular-nums shrink-0 ${
+                        ev.status === 'Submitted' ? 'text-success' : 'text-warning'
+                      }`}
+                    >
+                      {formatScore(ev.totalMarks)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Right Dossier & Grading */}
+        {!selectedStudent ? (
+          <div className="lg:col-span-8 apple-card rounded-[20px] p-8 text-center text-[14px] text-text-secondary">
+            No active students in this batch yet.
+          </div>
+        ) : (
+          <div className="lg:col-span-8 flex flex-col gap-5">
+            {/* Student Identity + Submission Dossier */}
+            <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+                <div>
+                  <div className="flex items-center gap-2 text-[12.5px] font-mono flex-wrap">
+                    <span className="text-[#0A84FF]">{selectedStudent.regNo}</span>
+                    <span className="text-white/20">·</span>
+                    <span className="text-text-secondary">{selectedStudent.email}</span>
+                    {selectedStudent.mobile && (
+                      <>
+                        <span className="text-white/20">·</span>
+                        <span className="text-text-secondary">{selectedStudent.mobile}</span>
+                      </>
+                    )}
+                  </div>
+                  <h2 className="text-[20px] font-semibold text-on-surface mt-0.5">
+                    {selectedStudent.name}
+                  </h2>
+                  <p className="text-[13.5px] text-text-secondary mt-0.5">
+                    {selectedStudent.projectTitle || 'Project title pending'}
+                    {selectedStudent.projectDomain ? ` · ${selectedStudent.projectDomain}` : ''}
+                    {selectedStudent.guideName ? ` · Guide: ${selectedStudent.guideName}` : ''}
+                  </p>
+                </div>
+
+                {existingEvaluation && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium ${
+                      isSubmittedLocked ? 'text-success' : 'text-warning'
+                    }`}
+                  >
+                    {isSubmittedLocked ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>{existingEvaluation.status}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Carried Forward Previous Review Fields */}
+              {carriedForwardItems.length > 0 && (
+                <div className="apple-surface-inset rounded-[14px] p-4 flex flex-col gap-2.5">
+                  <div className="flex items-center gap-2 text-[12.5px] font-semibold text-on-surface">
+                    <Lock className="w-3.5 h-3.5 text-[#0A84FF]" />
+                    <span>Carried-Forward Previous Review Record (Read-Only)</span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {carriedForwardItems.map((item) => (
+                      <div
+                        key={`${item.sourceReviewId}_${item.fieldId}`}
+                        className="border-t border-white/[0.06] pt-2 first:border-t-0 first:pt-0"
+                      >
+                        <span className="text-[11.5px] text-text-secondary">
+                          {item.sourceReviewTitle} · {item.label}
+                        </span>
+                        <p className="text-[13px] text-on-surface whitespace-pre-wrap mt-0.5">
+                          {item.value}
+                        </p>
+                        {item.fileUrl && (
+                          <a
+                            href={item.fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[12px] text-[#0A84FF] hover:underline mt-1"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Open carried-forward file</span>
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Current Review Submission */}
+              {!currentSubmission ? (
+                <div className="apple-surface-inset rounded-[14px] p-4 text-[13px] text-text-secondary">
+                  Student has not submitted the {selectedReview.title} form yet.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <span className="text-[13px] font-semibold text-on-surface">
+                    {selectedReview.title} Student Submission
+                  </span>
+                  <div className="flex flex-col gap-2.5">
+                    {selectedReview.formFields
+                      .filter((f) => f.type !== 'heading' && f.type !== 'file')
+                      .map((field) => {
+                        const ans = currentSubmission.answers?.[field.id];
+                        return (
+                          <div
+                            key={field.id}
+                            className="apple-surface-inset rounded-[12px] px-3.5 py-2.5"
+                          >
+                            <span className="text-[11.5px] text-text-secondary">
+                              {field.label}
+                            </span>
+                            <p className="text-[13.5px] text-on-surface whitespace-pre-wrap mt-0.5">
+                              {ans !== undefined && String(ans).trim() !== ''
+                                ? String(ans)
+                                : '—'}
+                            </p>
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {currentSubmission.uploadedFiles.length > 0 && (
+                    <div className="flex flex-col gap-2 pt-1">
+                      <span className="text-[12.5px] font-medium text-text-secondary">
+                        Uploaded Documents (PPT / PDF / DOC)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {currentSubmission.uploadedFiles.map((file) => (
+                          <a
+                            key={file.storagePath}
+                            href={file.downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-medium text-on-surface truncate">
+                                  {file.fileName}
+                                </p>
+                                <span className="text-[11px] text-text-secondary">
+                                  {file.fieldLabel}
+                                </span>
+                              </div>
+                            </div>
+                            <ExternalLink className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Criterion Grading Card */}
+            <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
+                <div>
+                  <h3 className="text-[17px] font-semibold text-on-surface">
+                    Rubric Evaluation
+                  </h3>
+                  <span className="text-[12.5px] text-text-secondary">
+                    Scores from active staff evaluators are averaged per student.
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[11.5px] text-text-secondary block">Total Score</span>
+                  <span className="text-[24px] font-semibold font-mono tabular-nums text-[#0A84FF]">
+                    {formatScore(liveTotal)}
+                  </span>
+                  <span className="text-[14px] font-mono text-text-secondary">
+                    {' '}
+                    / {maxMarks}
+                  </span>
+                </div>
+              </div>
+
+              {isSubmittedLocked && (
+                <div className="rounded-[12px] bg-success/10 border border-success/30 px-4 py-3 text-[13px] text-success flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Final evaluation submitted and locked. Contact the Batch Administrator if you need this record reopened.
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-4">
+                {selectedReview.markingScheme.map((crit) => {
+                  const val = criterionScores[crit.id] ?? 0;
+                  const pct = crit.maxMarks > 0 ? (val / crit.maxMarks) * 100 : 0;
+
+                  return (
+                    <div
+                      key={crit.id}
+                      className="apple-surface-inset rounded-[14px] p-4 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <label className="text-[14px] font-semibold text-on-surface">
+                            {crit.label}
+                          </label>
+                          {crit.description && (
+                            <p className="text-[12px] text-text-secondary mt-0.5">
+                              {crit.description}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <input
+                            type="number"
+                            min={0}
+                            max={crit.maxMarks}
+                            step={0.5}
+                            disabled={gradingLocked}
+                            value={val}
+                            onChange={(e) =>
+                              handleScoreChange(
+                                crit.id,
+                                crit.maxMarks,
+                                Number(e.target.value)
+                              )
+                            }
+                            className="w-20 text-right rounded-[9px] bg-black/50 border border-white/[0.14] px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-on-surface disabled:opacity-60"
+                          />
+                          <span className="text-[12.5px] font-mono text-text-secondary">
+                            / {crit.maxMarks}
+                          </span>
+                        </div>
+                      </div>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={crit.maxMarks}
+                        step={0.5}
+                        disabled={gradingLocked}
+                        value={val}
+                        onChange={(e) =>
+                          handleScoreChange(
+                            crit.id,
+                            crit.maxMarks,
+                            Number(e.target.value)
+                          )
+                        }
+                        style={{
+                          background: `linear-gradient(to right, #0A84FF ${pct}%, rgba(255,255,255,0.14) ${pct}%)`,
+                        }}
+                        className="apple-slider w-full disabled:opacity-50"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-medium text-on-surface">
+                  Staff Remarks / Feedback
+                </label>
+                <textarea
+                  rows={3}
+                  disabled={gradingLocked}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Provide constructive evaluation comments or milestone guidance..."
+                  className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] text-on-surface disabled:opacity-60"
+                />
+              </div>
+
+              {!gradingLocked && (
+                <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    disabled={savingDraft || submitting}
+                    onClick={() => void handleSaveDraft()}
+                    className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-medium inline-flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {savingDraft ? (
+                      <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                    ) : (
+                      <Save className="w-4 h-4" />
+                    )}
+                    <span>Save Draft</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingDraft || submitting}
+                    onClick={() => void handleSubmitFinal()}
+                    className="apple-btn-primary min-h-[42px] px-5 rounded-[11px] text-[13.5px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                    <span>Submit Final Marks</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

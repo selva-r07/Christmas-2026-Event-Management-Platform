@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedPortalUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function isAllowedAcademicDocument() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 25 * 1024 * 1024
+        && (
+          request.resource.contentType in [
+            'application/pdf',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/msword',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          ]
+          || request.resource.name.matches('.*\\.(pdf|ppt|pptx|doc|docx|PDF|PPT|PPTX|DOC|DOCX)$')
+        );
+    }
+
+    match /batches/{batchId}/reviews/{reviewId}/{studentId}/{fileName} {
+      allow read: if isVerifiedPortalUser();
+      allow write: if isVerifiedPortalUser()
+        && (
+          request.auth.token.email.lower().matches('.*@loyolacollege\\.edu$')
+          || request.auth.token.email.lower() == 'sylvesterjones557@gmail.com'
+        )
+        && isAllowedAcademicDocument();
+    }
+  }
+}

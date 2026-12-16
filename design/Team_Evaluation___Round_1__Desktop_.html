@@ -1,0 +1,364 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Team Evaluation — Round 1 — AGENTOPS Evaluation Hub</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="638736aff3d06565===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#000000',
+        'on-background': '#F5F5F7',
+        'surface': '#1C1C1E',
+        'on-surface': '#F5F5F7',
+        'surface-secondary': '#2C2C2E',
+        'on-surface-secondary': '#F5F5F7',
+        'surface-elevated': '#3A3A3C',
+        'on-surface-elevated': '#F5F5F7',
+        'text-secondary': '#98989D',
+        'outline': '#38383A',
+        'primary': '#0A84FF',
+        'on-primary': '#1F1F1F',
+        'primary-muted': '#0A2A4A',
+        'on-primary-muted': '#64D2FF',
+        'success': '#30D158',
+        'on-success': '#000000',
+        'success-muted': '#0D2E18',
+        'on-success-muted': '#30D158',
+        'warning': '#FF9F0A',
+        'on-warning': '#000000',
+        'warning-muted': '#332004',
+        'on-warning-muted': '#FF9F0A',
+        'danger': '#FF453A',
+        'on-danger': '#000000',
+        'danger-muted': '#360E0C',
+        'on-danger-muted': '#FF453A',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen flex bg-background text-on-background" style="background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(10, 132, 255, 0.08), transparent 70%);">
+    <!-- Persistent Sidebar -->
+    <aside class="hidden lg:flex w-60 shrink-0 bg-surface/90 border-r border-on-surface/10 min-h-screen flex-col justify-between p-gutter-md">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs">
+          <svg class="w-6 h-6 text-on-surface shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="3" width="11" height="11" rx="3" stroke="currentColor" stroke-width="1.75"></rect>
+            <rect x="10" y="10" width="11" height="11" rx="3" stroke="#0A84FF" stroke-width="1.75"></rect>
+          </svg>
+          <div>
+            <p class="font-headline text-title-md text-on-surface tracking-tight leading-none" data-design-text-token="title-md">AGENTOPS</p>
+            <p class="font-label text-label-sm text-text-secondary mt-0.5" data-design-text-token="label-sm">Evaluation Hub</p>
+          </div>
+        </div>
+
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Workspace</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+              <span data-design-text-token="label-lg">Overview</span>
+            </a>
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded bg-surface-secondary/90 text-on-surface border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg">Teams</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+              <span data-design-text-token="label-lg">Progress</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 1 · THINK-2-FLOW</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
+              <span data-design-text-token="label-lg">Partitions</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">checklist</span>
+              <span data-design-text-token="label-lg">Shortlisting</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 2 · AGENTXEC</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+              <span data-design-text-token="label-lg">AgentXec</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">leaderboard</span>
+              <span data-design-text-token="label-lg">Final Results</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-md border-t border-on-surface/10 px-gutter-sm">
+        <p class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Evaluate. Compare. Execute.</p>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Contextual Header -->
+      <header class="h-14 sticky top-0 z-20 border-b border-on-surface/10 px-gutter-xl flex items-center justify-between bg-background/80 backdrop-blur-xl shrink-0">
+        <a href="#" class="inline-flex items-center gap-1.5 font-label text-label-md text-primary hover:opacity-80 transition-opacity duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-md">Back to Teams</span>
+        </a>
+        <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Round 1 · THINK-2-FLOW · Max 50 pts</span>
+      </header>
+
+      <main class="flex-1 px-gutter-xl py-gutter-xl max-w-4xl w-full flex flex-col gap-gutter-lg">
+        <!-- Team Identity Card -->
+        <section class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] rounded-xl p-gutter-lg flex flex-col gap-gutter-md" style="background-image: radial-gradient(circle at 0% 0%, rgba(10, 132, 255, 0.10), transparent 55%);">
+          <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+            <div>
+              <div class="flex items-center gap-gutter-sm">
+                <span class="font-mono text-mono-md text-on-primary-muted" data-design-text-token="mono-md">AG-01</span>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-01</span>
+              </div>
+              <h1 class="font-headline text-headline-lg text-on-surface mt-1" data-design-text-token="headline-lg">Neural Architects</h1>
+              <p class="font-body text-body-md text-text-secondary mt-1" data-design-text-token="body-md">Members: Aarav Mehta, Priya Nair, Kabir Rao</p>
+            </div>
+            <div class="text-right">
+              <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Partition 1</p>
+              <p class="font-body text-body-md text-on-surface mt-0.5" data-design-text-token="body-md">Judge: Dr. Elena Vance</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Evaluation Criteria -->
+        <section class="bg-surface border border-on-surface/10 rounded-xl p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="flex items-center justify-between pb-gutter-sm border-b border-on-surface/10">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Evaluation Criteria</h2>
+            <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Direct numeric entry</span>
+          </header>
+
+          <div class="divide-y divide-on-surface/10">
+            <!-- Criterion 1 -->
+            <div class="py-4 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div>
+                  <label for="c1" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Problem Understanding</label>
+                  <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Maximum 10 marks</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="c1" type="number" min="0" max="10" step="0.5" value="9" data-max="10" inputmode="decimal" class="score-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-lg text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                  <span class="font-label text-label-lg text-text-secondary tabular-nums w-12" data-design-text-token="label-lg">/ 10</span>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="score-bar h-full bg-primary rounded-full transition-opacity duration-state-change" style="width: 90%;"></div>
+              </div>
+            </div>
+
+            <!-- Criterion 2 -->
+            <div class="py-4 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div>
+                  <label for="c2" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Agent Architecture / Workflow Design</label>
+                  <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Maximum 15 marks</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="c2" type="number" min="0" max="15" step="0.5" value="14" data-max="15" inputmode="decimal" class="score-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-lg text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                  <span class="font-label text-label-lg text-text-secondary tabular-nums w-12" data-design-text-token="label-lg">/ 15</span>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="score-bar h-full bg-primary rounded-full" style="width: 93.3%;"></div>
+              </div>
+            </div>
+
+            <!-- Criterion 3 -->
+            <div class="py-4 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div>
+                  <label for="c3" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Decision-Making and Automation Logic</label>
+                  <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Maximum 10 marks</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="c3" type="number" min="0" max="10" step="0.5" value="9" data-max="10" inputmode="decimal" class="score-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-lg text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                  <span class="font-label text-label-lg text-text-secondary tabular-nums w-12" data-design-text-token="label-lg">/ 10</span>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="score-bar h-full bg-primary rounded-full" style="width: 90%;"></div>
+              </div>
+            </div>
+
+            <!-- Criterion 4 -->
+            <div class="py-4 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div>
+                  <label for="c4" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Feasibility of Implementation</label>
+                  <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Maximum 10 marks</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="c4" type="number" min="0" max="10" step="0.5" value="9" data-max="10" inputmode="decimal" class="score-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-lg text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                  <span class="font-label text-label-lg text-text-secondary tabular-nums w-12" data-design-text-token="label-lg">/ 10</span>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="score-bar h-full bg-primary rounded-full" style="width: 90%;"></div>
+              </div>
+            </div>
+
+            <!-- Criterion 5 -->
+            <div class="py-4 flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div>
+                  <label for="c5" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Explanation and Clarity</label>
+                  <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Maximum 5 marks</p>
+                </div>
+                <div class="flex items-center gap-gutter-sm">
+                  <input id="c5" type="number" min="0" max="5" step="0.5" value="5" data-max="5" inputmode="decimal" class="score-input w-24 min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-lg text-right tabular-nums focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+                  <span class="font-label text-label-lg text-text-secondary tabular-nums w-12" data-design-text-token="label-lg">/ 5</span>
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="score-bar h-full bg-primary rounded-full" style="width: 100%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Remarks -->
+          <div class="pt-gutter-sm flex flex-col gap-gutter-xs">
+            <label for="remarks" class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Optional Remarks</label>
+            <textarea id="remarks" rows="3" placeholder="Add concise judge notes on architecture, edge-case handling, or presentation..." class="w-full p-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-md placeholder:text-text-secondary focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">Strong multi-agent fallback routing with clear state checkpoints. Well-scoped MVP for Round 2 execution.</textarea>
+          </div>
+        </section>
+
+        <!-- Total & Actions -->
+        <section class="bg-surface border border-on-surface/10 rounded-xl p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+          <div>
+            <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Calculated Round 1 Score</p>
+            <p class="font-display text-display-lg text-on-surface tabular-nums" data-design-text-token="display-lg"><span id="total-score">46</span> <span class="text-headline-md text-text-secondary font-normal">/ 50</span></p>
+          </div>
+          <div class="flex items-center gap-gutter-sm">
+            <button id="save-draft-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center min-h-10 px-gutter-md py-gutter-sm rounded bg-surface-secondary text-on-surface-secondary border border-on-surface/10 font-label text-label-lg hover:bg-surface-elevated transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Save Draft</span>
+            </button>
+            <button id="submit-eval-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center min-h-10 px-gutter-md py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+              <span data-design-text-token="label-lg">Submit Evaluation</span>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-30 bg-background/80 flex items-center justify-center p-gutter-md" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="bg-surface border border-on-surface/10 rounded-xl p-gutter-lg max-w-md w-full flex flex-col gap-gutter-md">
+      <h2 id="modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Submit Round 1 Evaluation?</h2>
+      <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">
+        You are submitting <span class="text-on-surface font-medium tabular-nums" id="modal-score">46 / 50</span> for <span class="text-on-surface font-medium">AG-01 — Neural Architects</span>. Submitted scores are locked for shortlisting review.
+      </p>
+      <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm">
+        <button id="modal-cancel" type="button" class="min-h-10 px-gutter-md rounded bg-surface-secondary text-on-surface-secondary border border-on-surface/10 font-label text-label-lg hover:bg-surface-elevated">Cancel</button>
+        <button id="modal-confirm" type="button" class="min-h-10 px-gutter-md rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-90">Confirm Submission</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const inputs = Array.from(document.querySelectorAll('.score-input'));
+      const totalEl = document.getElementById('total-score');
+      const modalScoreEl = document.getElementById('modal-score');
+      const modal = document.getElementById('confirm-modal');
+      const submitBtn = document.getElementById('submit-eval-btn');
+      const cancelBtn = document.getElementById('modal-cancel');
+      const confirmBtn = document.getElementById('modal-confirm');
+
+      function updateTotal() {
+        let sum = 0;
+        inputs.forEach(inp => {
+          const max = Number(inp.dataset.max);
+          let val = Number(inp.value) || 0;
+          if (val < 0) val = 0;
+          if (val > max) val = max;
+          sum += val;
+          const bar = inp.closest('.py-4').querySelector('.score-bar');
+          if (bar) bar.style.width = ((val / max) * 100) + '%';
+        });
+        totalEl.textContent = sum;
+        modalScoreEl.textContent = sum + ' / 50';
+      }
+
+      inputs.forEach(inp => inp.addEventListener('input', updateTotal));
+      submitBtn.addEventListener('click', () => modal.classList.remove('hidden'));
+      cancelBtn.addEventListener('click', () => modal.classList.add('hidden'));
+      confirmBtn.addEventListener('click', () => modal.classList.add('hidden'));
+    })();
+  </script>
+
+
+</body></html>

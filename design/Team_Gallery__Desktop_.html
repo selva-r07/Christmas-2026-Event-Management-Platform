@@ -1,0 +1,475 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teams — AGENTOPS Evaluation Hub</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="638736aff3d06565===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#000000',
+        'on-background': '#F5F5F7',
+        'surface': '#1C1C1E',
+        'on-surface': '#F5F5F7',
+        'surface-secondary': '#2C2C2E',
+        'on-surface-secondary': '#F5F5F7',
+        'surface-elevated': '#3A3A3C',
+        'on-surface-elevated': '#F5F5F7',
+        'text-secondary': '#98989D',
+        'outline': '#38383A',
+        'primary': '#0A84FF',
+        'on-primary': '#1F1F1F',
+        'primary-muted': '#0A2A4A',
+        'on-primary-muted': '#64D2FF',
+        'success': '#30D158',
+        'on-success': '#000000',
+        'success-muted': '#0D2E18',
+        'on-success-muted': '#30D158',
+        'warning': '#FF9F0A',
+        'on-warning': '#000000',
+        'warning-muted': '#332004',
+        'on-warning-muted': '#FF9F0A',
+        'danger': '#FF453A',
+        'on-danger': '#000000',
+        'danger-muted': '#360E0C',
+        'on-danger-muted': '#FF453A',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen flex bg-background text-on-background" style="background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(10, 132, 255, 0.08), transparent 70%);">
+    <!-- Persistent Sidebar -->
+    <aside class="hidden lg:flex w-60 shrink-0 bg-surface/90 border-r border-on-surface/10 min-h-screen flex-col justify-between p-gutter-md">
+      <div class="flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs">
+          <svg class="w-6 h-6 text-on-surface shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="3" width="11" height="11" rx="3" stroke="currentColor" stroke-width="1.75"></rect>
+            <rect x="10" y="10" width="11" height="11" rx="3" stroke="#0A84FF" stroke-width="1.75"></rect>
+          </svg>
+          <div>
+            <p class="font-headline text-title-md text-on-surface tracking-tight leading-none" data-design-text-token="title-md">AGENTOPS</p>
+            <p class="font-label text-label-sm text-text-secondary mt-0.5" data-design-text-token="label-sm">Evaluation Hub</p>
+          </div>
+        </div>
+
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Workspace</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dashboard</span>
+              <span data-design-text-token="label-lg">Overview</span>
+            </a>
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded bg-surface-secondary/90 text-on-surface border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg">Teams</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+              <span data-design-text-token="label-lg">Progress</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 1 · THINK-2-FLOW</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
+              <span data-design-text-token="label-lg">Partitions</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">checklist</span>
+              <span data-design-text-token="label-lg">Shortlisting</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 2 · AGENTXEC</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+              <span data-design-text-token="label-lg">AgentXec</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">leaderboard</span>
+              <span data-design-text-token="label-lg">Final Results</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-md border-t border-on-surface/10 px-gutter-sm">
+        <p class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Evaluate. Compare. Execute.</p>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-14 sticky top-0 z-20 border-b border-on-surface/10 px-gutter-xl flex items-center justify-between bg-background/80 backdrop-blur-xl shrink-0">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Round 1 Active · THINK-2-FLOW</span>
+        </div>
+        <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Admin · Dr. Marcus Chen</span>
+      </header>
+
+      <main class="flex-1 px-gutter-xl py-gutter-xl max-w-6xl w-full flex flex-col gap-gutter-lg">
+        <!-- Page Title -->
+        <section class="flex flex-col gap-gutter-xs">
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Teams</h1>
+          <p class="font-body text-body-lg text-text-secondary" data-design-text-token="body-lg">Manage and evaluate participating teams.</p>
+        </section>
+
+        <!-- Filter & View Toolbar -->
+        <section aria-label="Team filters" class="bg-surface border border-on-surface/10 rounded-lg p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center gap-gutter-sm flex-1 min-w-[260px]">
+            <div class="relative flex items-center flex-1 max-w-xs">
+              <span class="material-symbols-outlined text-[18px] text-text-secondary absolute left-3 pointer-events-none" aria-hidden="true">search</span>
+              <input id="team-search" type="search" placeholder="Search ID, team, or code..." class="w-full min-h-10 pl-10 pr-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-body text-body-md placeholder:text-text-secondary focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+            </div>
+
+            <select id="status-filter" aria-label="Filter by evaluation status" class="min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-label text-label-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              <option value="all">All Statuses</option>
+              <option value="Evaluated">Evaluated</option>
+              <option value="Pending">Pending</option>
+            </select>
+
+            <select id="partition-filter" aria-label="Filter by partition" class="min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-label text-label-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              <option value="all">All Partitions</option>
+              <option value="Partition 1">Partition 1</option>
+              <option value="Partition 2">Partition 2</option>
+              <option value="Partition 3">Partition 3</option>
+            </select>
+
+            <select id="score-sort" aria-label="Sort by score" class="min-h-10 px-3 rounded bg-surface-secondary text-on-surface border border-on-surface/10 font-label text-label-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none">
+              <option value="id">Sort: Team ID</option>
+              <option value="desc">Score: High to Low</option>
+              <option value="asc">Score: Low to High</option>
+            </select>
+          </div>
+
+          <!-- Grid/List Toggle -->
+          <div class="inline-flex items-center bg-surface-secondary rounded p-1 border border-on-surface/10" role="group" aria-label="View mode">
+            <button id="view-grid-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm bg-surface-elevated text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">grid_view</span>
+              <span data-design-text-token="label-md">Grid</span>
+            </button>
+            <button id="view-list-btn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm text-text-secondary hover:text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">view_list</span>
+              <span data-design-text-token="label-md">List</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Team Grid -->
+        <section id="team-grid" aria-label="Participating teams" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch">
+          <!-- AG-01 -->
+          <a href="#" data-team="AG-01 Neural Architects AP-01" data-status="Evaluated" data-partition="Partition 1" data-score="46" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-01</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Neural Architects</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-01</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Aarav Mehta, Priya Nair, Kabir Rao</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 1 · Dr. E. Vance</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">46 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-02 -->
+          <a href="#" data-team="AG-02 Data Titans AP-02" data-status="Evaluated" data-partition="Partition 1" data-score="42" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-02</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Data Titans</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-02</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Rohan Verma, Sneha Kulkarni, Dev Patel</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 1 · Dr. E. Vance</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">42 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-03 -->
+          <a href="#" data-team="AG-03 AI Mavericks AP-03" data-status="Evaluated" data-partition="Partition 1" data-score="44" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-03</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">AI Mavericks</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-03</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Ananya Sharma, Siddharth Joshi</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 1 · Dr. E. Vance</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">44 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-04 -->
+          <a href="#" data-team="AG-04 Logic Labs AP-04" data-status="Evaluated" data-partition="Partition 1" data-score="38" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-04</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Logic Labs</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-04</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Vikram Iyer, Meera Krishnan, Neel Das</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 1 · Dr. E. Vance</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">38 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-05 -->
+          <a href="#" data-team="AG-05 Visionary Agents AP-05" data-status="Evaluated" data-partition="Partition 1" data-score="45" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-05</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Visionary Agents</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-05</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Ishaan Gupta, Tara Menon</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 1 · Dr. E. Vance</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">45 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-06 -->
+          <a href="#" data-team="AG-06 Quantum Builders AP-06" data-status="Evaluated" data-partition="Partition 2" data-score="41" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-06</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Quantum Builders</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-06</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Karan Malhotra, Riya Sen, Aditya Bose</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 2 · Prof. A. Thorne</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-success mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>Evaluated
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">41 <span class="text-body-md text-text-secondary font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-07 -->
+          <a href="#" data-team="AG-07 Neural Nexus AP-07" data-status="Pending" data-partition="Partition 2" data-score="0" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-07</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Neural Nexus</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-07</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Zoya Khan, Arjun Reddy</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 2 · Prof. A. Thorne</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-warning mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>Pending
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-text-secondary tabular-nums" data-design-text-token="headline-md">— <span class="text-body-md font-normal">/ 50</span></span>
+            </footer>
+          </a>
+
+          <!-- AG-08 -->
+          <a href="#" data-team="AG-08 Automata Labs AP-08" data-status="Pending" data-partition="Partition 3" data-score="0" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="team-card bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md hover:bg-surface-secondary/90 hover:border-on-surface/20 transition-colors duration-state-change h-full">
+            <div class="flex flex-col gap-gutter-sm">
+              <header class="flex items-start justify-between gap-gutter-sm">
+                <div>
+                  <span class="font-mono text-mono-md text-primary" data-design-text-token="mono-md">AG-08</span>
+                  <h2 class="font-title text-title-md text-on-surface mt-0.5" data-design-text-token="title-md">Automata Labs</h2>
+                </div>
+                <span class="font-mono text-mono-md text-text-secondary bg-surface-secondary px-2 py-0.5 rounded-sm border border-on-surface/10" data-design-text-token="mono-md">AP-08</span>
+              </header>
+              <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Nikhil Rao, Diya Kapoor, Samay Jain</p>
+            </div>
+            <footer class="pt-gutter-sm border-t border-on-surface/10 flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Partition 3 · S. Jenkins</span>
+                <span class="inline-flex items-center gap-1.5 font-label text-label-md text-warning mt-0.5" data-design-text-token="label-md">
+                  <span class="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true"></span>Pending
+                </span>
+              </div>
+              <span class="font-headline text-headline-md text-text-secondary tabular-nums" data-design-text-token="headline-md">— <span class="text-body-md font-normal">/ 50</span></span>
+            </footer>
+          </a>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('team-search');
+      const statusFilter = document.getElementById('status-filter');
+      const partitionFilter = document.getElementById('partition-filter');
+      const scoreSort = document.getElementById('score-sort');
+      const grid = document.getElementById('team-grid');
+      const gridBtn = document.getElementById('view-grid-btn');
+      const listBtn = document.getElementById('view-list-btn');
+      const cards = Array.from(grid.querySelectorAll('.team-card'));
+
+      function applyFilters() {
+        const q = searchInput.value.trim().toLowerCase();
+        const st = statusFilter.value;
+        const pt = partitionFilter.value;
+        const sortVal = scoreSort.value;
+
+        const visible = cards.filter(card => {
+          const text = card.dataset.team.toLowerCase();
+          const matchQ = !q || text.includes(q);
+          const matchS = st === 'all' || card.dataset.status === st;
+          const matchP = pt === 'all' || card.dataset.partition === pt;
+          card.classList.toggle('hidden', !(matchQ && matchS && matchP));
+          return matchQ && matchS && matchP;
+        });
+
+        if (sortVal === 'desc') {
+          visible.sort((a, b) => Number(b.dataset.score) - Number(a.dataset.score));
+        } else if (sortVal === 'asc') {
+          visible.sort((a, b) => Number(a.dataset.score) - Number(b.dataset.score));
+        } else {
+          visible.sort((a, b) => a.dataset.team.localeCompare(b.dataset.team));
+        }
+        visible.forEach(card => grid.appendChild(card));
+      }
+
+      searchInput.addEventListener('input', applyFilters);
+      statusFilter.addEventListener('change', applyFilters);
+      partitionFilter.addEventListener('change', applyFilters);
+      scoreSort.addEventListener('change', applyFilters);
+
+      gridBtn.addEventListener('click', () => {
+        grid.className = 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch';
+        gridBtn.classList.add('bg-surface-elevated', 'text-on-surface');
+        gridBtn.classList.remove('text-text-secondary');
+        listBtn.classList.remove('bg-surface-elevated', 'text-on-surface');
+        listBtn.classList.add('text-text-secondary');
+      });
+
+      listBtn.addEventListener('click', () => {
+        grid.className = 'grid grid-cols-1 gap-gutter-sm';
+        listBtn.classList.add('bg-surface-elevated', 'text-on-surface');
+        listBtn.classList.remove('text-text-secondary');
+        gridBtn.classList.remove('bg-surface-elevated', 'text-on-surface');
+        gridBtn.classList.add('text-text-secondary');
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,801 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized portal administrator mapped by verified Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "PortalPublicConfig": {
+      "title": "PortalPublicConfig",
+      "description": "Publicly visible Department of Data Science institutional metadata without student PII.",
+      "type": "object",
+      "properties": {
+        "portalTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "departmentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "academicTermLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "activeBatchCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "activeFacultyCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "portalTitle",
+        "departmentName",
+        "institutionName",
+        "description",
+        "academicTermLabel",
+        "activeBatchCount",
+        "activeFacultyCount",
+        "updatedAt"
+      ]
+    },
+    "FacultyDirectory": {
+      "title": "FacultyDirectory",
+      "description": "Fast single-read allowlist of up to 7 active faculty emails and slot bindings.",
+      "type": "object",
+      "properties": {
+        "activeEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 7 lowercase verified faculty emails."
+        },
+        "emailToSlot": {
+          "type": "object",
+          "description": "Map of lowercase email to faculty slot ID (f1..f7)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["activeEmails", "emailToSlot", "updatedAt"]
+    },
+    "FacultyProfile": {
+      "title": "FacultyProfile",
+      "description": "Batch-scoped staff/faculty evaluator profile (maximum 7 slots f1..f7 per batch).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["f1", "f2", "f3", "f4", "f5", "f6", "f7"]
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "batchId",
+        "name",
+        "designation",
+        "email",
+        "department",
+        "phone",
+        "uid",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Batch": {
+      "title": "Batch",
+      "description": "Academic cohort container owned by an Admin, holding students, per-batch staff, reviews, submissions, and evaluations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "program": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "startYear": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 2100
+        },
+        "endYear": {
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 2100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "ownerAdminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerAdminEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "adminSessionActive": {
+          "type": "boolean"
+        },
+        "evaluationOpen": {
+          "type": "boolean"
+        },
+        "staffEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 7 lowercase active staff Google emails assigned to this batch."
+        },
+        "studentCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "reviewCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "registrationLinkOpen": {
+          "type": "boolean"
+        },
+        "registrationLinkToken": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "program",
+        "startYear",
+        "endYear",
+        "status",
+        "description",
+        "ownerAdminUid",
+        "ownerAdminEmail",
+        "adminSessionActive",
+        "evaluationOpen",
+        "staffEmails",
+        "studentCount",
+        "reviewCount",
+        "registrationLinkOpen",
+        "registrationLinkToken",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Individual student profile inside a batch with official Loyola email and locked identity fields.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "regNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "projectTitle": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "projectDomain": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "guideName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "registrationStatus": {
+          "type": "string",
+          "enum": ["Pending", "Registered"]
+        },
+        "registeredAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "batchId",
+        "regNo",
+        "name",
+        "email",
+        "mobile",
+        "projectTitle",
+        "projectDomain",
+        "guideName",
+        "registrationStatus",
+        "registeredAt",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Batch review definition with dynamic form schema, carry-forward fields, configurable marking scheme, and toggleable temporary link.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "scheduledDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "minIntervalDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 180
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "closed"]
+        },
+        "submissionLinkOpen": {
+          "type": "boolean"
+        },
+        "submissionLinkToken": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "formFields": {
+          "type": "array",
+          "description": "Dynamic form fields including headings, inputs, selects, and file upload slots (max 40)."
+        },
+        "carryForwardFields": {
+          "type": "array",
+          "description": "Read-only field references carried forward from previous reviews (max 30)."
+        },
+        "markingScheme": {
+          "type": "array",
+          "description": "Configurable faculty evaluation criteria with max marks per criterion (max 20)."
+        },
+        "totalMaxMarks": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "batchId",
+        "order",
+        "title",
+        "description",
+        "scheduledDate",
+        "minIntervalDays",
+        "status",
+        "submissionLinkOpen",
+        "submissionLinkToken",
+        "formFields",
+        "carryForwardFields",
+        "markingScheme",
+        "totalMaxMarks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewSubmission": {
+      "title": "ReviewSubmission",
+      "description": "Student's submitted review form responses and Firebase Storage file references.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "regNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "studentEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "answers": {
+          "type": "object",
+          "description": "Map of dynamic form field IDs to submitted values."
+        },
+        "uploadedFiles": {
+          "type": "array",
+          "description": "Bounded list (max 10) of PPT/PPTX/PDF/DOC/DOCX file metadata stored in Firebase Storage."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "batchId",
+        "reviewId",
+        "studentId",
+        "regNo",
+        "studentName",
+        "studentEmail",
+        "answers",
+        "uploadedFiles",
+        "submittedAt",
+        "updatedAt"
+      ]
+    },
+    "FacultyEvaluation": {
+      "title": "FacultyEvaluation",
+      "description": "Independent criterion-based evaluation record submitted by a faculty member for one student in one review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "facultyId": {
+          "type": "string",
+          "enum": ["f1", "f2", "f3", "f4", "f5", "f6", "f7"]
+        },
+        "facultyEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "facultyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Submitted"]
+        },
+        "criterionScores": {
+          "type": "object",
+          "description": "Map of marking scheme criterion IDs to awarded numeric marks."
+        },
+        "totalMarks": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "maxMarks": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "remarks": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "submittedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "batchId",
+        "reviewId",
+        "studentId",
+        "facultyId",
+        "facultyEmail",
+        "facultyName",
+        "status",
+        "criterionScores",
+        "totalMarks",
+        "maxMarks",
+        "remarks",
+        "createdAt",
+        "updatedAt",
+        "submittedAt"
+      ]
+    },
+    "LinkToken": {
+      "title": "LinkToken",
+      "description": "Publicly resolvable toggleable temporary QR/link state containing zero student PII.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["registration", "review"]
+        },
+        "reviewId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "reviewTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "expiresAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "token",
+        "batchId",
+        "batchName",
+        "mode",
+        "reviewId",
+        "reviewTitle",
+        "isOpen",
+        "expiresAtIso",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only governance audit trail across batches, students, reviews, links, and evaluations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "manage_batch",
+            "manage_student",
+            "import_students",
+            "manage_review",
+            "toggle_link",
+            "manage_faculty",
+            "save_evaluation_draft",
+            "submit_evaluation",
+            "reopen_evaluation",
+            "export_report",
+            "sign_in",
+            "sign_out"
+          ]
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "batchId", "action", "actorEmail", "reason", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized portal administrators verified by UID."
+    },
+    "/portalConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PortalPublicConfig" },
+      "description": "Publicly readable Department of Data Science portal summary document (docId: public)."
+    },
+    "/facultyDirectory/{dirId}": {
+      "schema": { "$ref": "#/entities/FacultyDirectory" },
+      "description": "Bounded allowlist of active faculty emails and slot bindings (docId: current)."
+    },
+    "/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/Batch" },
+      "description": "Permanent academic batch containers owned by an administrator."
+    },
+    "/batches/{batchId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/FacultyProfile" },
+      "description": "Batch-scoped faculty/staff evaluator profiles (f1 through f7)."
+    },
+    "/batches/{batchId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Individual student profiles belonging to a batch."
+    },
+    "/batches/{batchId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Dynamic review forms, carry-forward mappings, and configurable marking schemes per batch."
+    },
+    "/batches/{batchId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ReviewSubmission" },
+      "description": "Student review submissions and uploaded document metadata."
+    },
+    "/batches/{batchId}/evaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/FacultyEvaluation" },
+      "description": "Per-faculty criterion-based evaluation records for each student and review."
+    },
+    "/linkTokens/{token}": {
+      "schema": { "$ref": "#/entities/LinkToken" },
+      "description": "Toggleable temporary QR and link session states without student PII."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only governance audit log."
+    }
+  }
+}

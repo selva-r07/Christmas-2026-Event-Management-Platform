@@ -1,0 +1,319 @@
+# PROJECT EVALUATION MANAGEMENT PORTAL
+### Department of Data Science – Loyola College, Chennai
+
+I want to transform the existing AGENTOPS DataVerse portal into a completely different application: a **Project Evaluation Management System** specifically designed for the Department of Data Science, Loyola College.
+
+The existing application was primarily designed for hackathons and competitions. However, the new application should focus entirely on managing students, project reviews, faculty evaluations, and academic assessment.
+
+Below are my high-priority requirements for this transformation.
+
+## 1. Main Landing Page
+
+First, I want a proper main landing page for the application.
+
+I do not want the application to open directly with a simple login screen. Instead, I want a dedicated landing page.
+
+For now, keep this requirement in consideration. We can discuss and develop the landing page separately at a later stage.
+
+## 2. Student Management System
+
+The primary change is that the application must become completely student-centric rather than team-centric.
+
+Previously, the application managed teams participating in events. In the new system, every individual student must have a separate profile and management card.
+
+### Student Profiles
+
+- Every student should have an individual student card.
+- The admin must have complete CRUD functionality for student management.
+- Student information should be managed individually.
+- The admin should be able to view, edit, create, and delete student records.
+
+### Student Registration and Authentication
+
+Every student in our department has an official Google-hosted college email address.
+
+For example:
+- 25pds001@loyolacollege.edu
+- Continuing through the respective student registration numbers, including the 26pds028 range.
+
+I want to implement Google Authentication exclusively using these authorized college email addresses.
+
+The registration process should work as follows:
+
+1. The admin creates a registration link for a particular student batch.
+2. A QR code is generated for that registration link.
+3. Students scan the QR code and access the registration portal.
+4. Students authenticate using their official college Google account.
+5. The system verifies whether the authenticated email belongs to the authorized student list.
+6. Once authenticated, the student's name and department number should be automatically prefilled in the registration form.
+
+**Important:** Students must not be allowed to modify their prefilled names or department registration numbers. Even spelling corrections must be performed exclusively by the admin through the student management panel.
+
+### Student Registration and Review Forms
+
+We will not have the traditional competition rounds anymore. Instead, the application will support continuous project reviews.
+
+Each review will generally take place once a month, with a minimum interval of approximately two weeks between reviews.
+
+For every student, we need to maintain their complete review history.
+
+The review form must be dynamically configurable.
+
+The admin should have complete control over creating and modifying review forms through the admin panel.
+
+The form builder should support:
+
+- Text fields.
+- Form titles and section headings.
+- Different input fields.
+- File upload fields.
+- Other configurable form elements.
+
+### Previous Review Information
+
+An important requirement is that information submitted during previous reviews should be available during subsequent reviews.
+
+For example:
+
+- Information submitted in Review 0 should be accessible during Review 1.
+- Selected information from Review 1 should also be accessible during Review 2.
+- Previously submitted information can be displayed as read-only fields in subsequent review forms.
+
+These previously submitted fields should not be editable by students during subsequent reviews.
+
+The admin should decide which previous review information needs to be displayed in the next review form.
+
+### File Upload Support
+
+Students must be able to upload project-related documents through their review forms.
+
+Supported formats should be restricted to:
+
+- PPT / PPTX
+- PDF
+- DOC / DOCX
+
+The admin should be able to configure file upload requirements for each review.
+
+**The main priority of this entire module is student management, dynamic review form creation, and publishing review forms for students.**
+
+## 3. Faculty / Judge Management and Evaluation
+
+The existing judge system should be transformed into a faculty evaluation system.
+
+We will have a maximum of seven judges, who will be professors from our department.
+
+### Faculty Profiles
+
+Previously, the application displayed generic judge names such as Judge 1 and Judge 2.
+
+I want to replace this with proper faculty information.
+
+The admin should be able to configure:
+
+- Faculty name.
+- Designation.
+- Official college email address.
+- Other relevant faculty details.
+
+The designation field should have Assistant Professor as its default value.
+
+The admin should be able to manage these faculty profiles.
+
+### Faculty Evaluation Dashboard
+
+Each faculty member should have a dedicated evaluation interface.
+
+The dashboard should provide:
+
+- Live evaluation statistics.
+- Review-wise student evaluation information.
+- Marks and scores based on the respective review.
+- Other evaluation-related information depending on the review configuration.
+
+### Evaluation Results and Ranking
+
+I want to retain the existing tabular and Excel-like viewing experience for evaluation results.
+
+However, I do not want the default interface to display the traditional first, second, and third rankings prominently.
+
+Instead:
+
+- The primary interface should focus on evaluation data.
+- A detailed Excel-like table view should be available.
+- Filtering options should be provided.
+- The admin should be able to manually select filters.
+- Based on the selected filters, the admin should be able to download the required student evaluation records.
+
+The ranking and filtering requirements should remain flexible and controlled through the admin panel.
+
+## 4. Universal Admin Dashboard and Batch Management
+
+This is one of the most important architectural changes.
+
+I do not want the application to be restricted to a single event or have an event-specific lifecycle.
+
+The application should function as a permanent academic management platform.
+
+### Universal Admin Board
+
+After logging into the admin account, the administrator should first see a universal dashboard.
+
+This dashboard should allow the admin to create and manage multiple academic batches.
+
+For example:
+
+- Batch 2025–2027
+- Batch 2026–2028
+- Future academic batches.
+
+Each batch should be represented by a separate management card.
+
+### Batch Management
+
+The admin should be able to:
+
+- Create a new batch.
+- View existing batches.
+- Edit batch information.
+- Manage students within each batch.
+- Access the individual batch administration panel.
+- Manage reviews and faculty evaluations within each batch.
+
+Every batch should have its own dedicated administrative environment.
+
+Inside each batch, all the previously mentioned functionalities should be available:
+
+1. Student management.
+2. Student registration.
+3. Review creation and management.
+4. Dynamic review form builder.
+5. Review publishing.
+6. Faculty management.
+7. Student evaluation.
+8. Marks management.
+9. Evaluation reports and downloads.
+
+The application must not terminate or reset after completing a particular event.
+
+It should remain a continuous platform where the admin can create new batches and manage academic activities independently.
+
+## 5. Faculty Marking Scheme and Cumulative Evaluation
+
+Another important requirement is a dedicated faculty evaluation and marking management system.
+
+I want the admin to have complete control over how faculty members evaluate students.
+
+### Configurable Marking Criteria
+
+Inside every batch's admin panel, the admin should be able to configure the marking scheme.
+
+This should include:
+
+- Evaluation criteria.
+- Individual marks for each criterion.
+- Maximum marks allocated to each criterion.
+- Complete marking scheme.
+- Evaluation structure for each review.
+
+For example, the admin should be able to define different criteria and allocate marks to each criterion.
+
+Faculty members should see these predefined criteria when evaluating students.
+
+They should enter marks according to the marking scheme configured by the admin.
+
+The marking scheme should be configurable rather than permanently hardcoded into the application.
+
+### Cumulative Faculty Evaluation
+
+I also want a dedicated section in the main admin dashboard to monitor the cumulative evaluation statistics of every faculty member.
+
+The admin should be able to see:
+
+- Individual faculty evaluation statistics.
+- Total marks awarded by each faculty member.
+- Cumulative evaluation information.
+- Review-wise evaluation contributions.
+- Overall faculty evaluation progress.
+
+This should provide the admin with a consolidated view of how much each faculty member has evaluated.
+
+### Faculty Login Configuration
+
+The admin should have the ability to configure official faculty email addresses.
+
+Faculty members should be able to log in using their authorized college email accounts.
+
+The faculty login system should provide access to their respective evaluation dashboards and assigned evaluation responsibilities.
+
+## 6. Authentication and Security
+
+Since Loyola College already provides official Google-hosted email accounts to students and faculty members, I want to use this existing infrastructure for authentication.
+
+The authentication system should support:
+
+- Google Authentication.
+- Authorized student email verification.
+- Authorized faculty email verification.
+- Separate student, faculty, and admin access.
+- Role-based access control.
+
+Only approved college email accounts should be allowed to access the respective portals.
+
+Security and access control must be treated as important requirements throughout the application.
+
+## 7. Removal of Existing Hackathon Features
+
+Since this application is being transformed into a completely different academic management platform, I want to remove the existing hackathon and competition-related functionalities.
+
+This includes the old event-oriented features, team management, competition rounds, hackathon registration, and other functionalities that are no longer relevant.
+
+Do not retain unnecessary hackathon-specific workflows in the new application.
+
+The existing application should be transformed around the new requirements rather than simply adding these features on top of the old event management system.
+
+---
+
+# Overall Development Priority
+
+The following are the primary priorities for this transformation:
+
+**Priority 1 – Core Application Transformation**
+
+1. Universal admin dashboard.
+2. Batch creation and management.
+3. Individual student management.
+4. Google-based student authentication.
+5. QR-based student registration.
+6. Dynamic review form builder.
+7. Review publishing and student submissions.
+8. Previous review information integration.
+
+**Priority 2 – Faculty and Evaluation Management**
+
+1. Faculty profile management.
+2. Faculty authentication.
+3. Review-wise evaluation dashboards.
+4. Configurable marking schemes.
+5. Individual criterion-based marking.
+6. Cumulative faculty evaluation statistics.
+
+**Priority 3 – Reports and Administration**
+
+1. Evaluation data visualization.
+2. Excel-like tabular views.
+3. Advanced filtering.
+4. Downloadable evaluation records.
+5. Review-wise and batch-wise reports.
+
+**Important Final Instruction:**
+
+I want this to be a complete transformation of the existing AGENTOPS DataVerse application into a permanent Project Evaluation Management Portal for the Department of Data Science, Loyola College.
+
+The application must be designed around three primary entities:
+
+**BATCH → STUDENTS → REVIEWS**
+
+Faculty members, evaluation criteria, marks, submissions, and reports should be integrated into this structure.
+
+Do not approach this as another hackathon management application. Think of it as a long-term academic project evaluation and monitoring platform.

@@ -1,0 +1,379 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Overview — AGENTOPS Evaluation Hub</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="638736aff3d06565===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#000000',
+        'on-background': '#F5F5F7',
+        'surface': '#1C1C1E',
+        'on-surface': '#F5F5F7',
+        'surface-secondary': '#2C2C2E',
+        'on-surface-secondary': '#F5F5F7',
+        'surface-elevated': '#3A3A3C',
+        'on-surface-elevated': '#F5F5F7',
+        'text-secondary': '#98989D',
+        'outline': '#38383A',
+        'primary': '#0A84FF',
+        'on-primary': '#1F1F1F',
+        'primary-muted': '#0A2A4A',
+        'on-primary-muted': '#64D2FF',
+        'success': '#30D158',
+        'on-success': '#000000',
+        'success-muted': '#0D2E18',
+        'on-success-muted': '#30D158',
+        'warning': '#FF9F0A',
+        'on-warning': '#000000',
+        'warning-muted': '#332004',
+        'on-warning-muted': '#FF9F0A',
+        'danger': '#FF453A',
+        'on-danger': '#000000',
+        'danger-muted': '#360E0C',
+        'on-danger-muted': '#FF453A',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen flex bg-background text-on-background" style="background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(10, 132, 255, 0.08), transparent 70%);">
+    <!-- Persistent Sidebar -->
+    <aside class="hidden lg:flex w-60 shrink-0 bg-surface/90 border-r border-on-surface/10 min-h-screen flex-col justify-between p-gutter-md">
+      <div class="flex flex-col gap-gutter-lg">
+        <!-- Brand -->
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs">
+          <svg class="w-6 h-6 text-on-surface shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="3" width="11" height="11" rx="3" stroke="currentColor" stroke-width="1.75"></rect>
+            <rect x="10" y="10" width="11" height="11" rx="3" stroke="#0A84FF" stroke-width="1.75"></rect>
+          </svg>
+          <div>
+            <p class="font-headline text-title-md text-on-surface tracking-tight leading-none" data-design-text-token="title-md">AGENTOPS</p>
+            <p class="font-label text-label-sm text-text-secondary mt-0.5" data-design-text-token="label-sm">Evaluation Hub</p>
+          </div>
+        </div>
+
+        <!-- Navigation -->
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Workspace</p>
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded bg-surface-secondary/90 text-on-surface border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">dashboard</span>
+              <span data-design-text-token="label-lg">Overview</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg">Teams</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">monitoring</span>
+              <span data-design-text-token="label-lg">Progress</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 1 · THINK-2-FLOW</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">grid_view</span>
+              <span data-design-text-token="label-lg">Partitions</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">checklist</span>
+              <span data-design-text-token="label-lg">Shortlisting</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <p class="px-gutter-sm font-label text-label-sm text-text-secondary uppercase tracking-wider" data-design-text-token="label-sm">Round 2 · AGENTXEC</p>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">terminal</span>
+              <span data-design-text-token="label-lg">AgentXec</span>
+            </a>
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-2 rounded text-text-secondary hover:text-on-surface hover:bg-surface-secondary/50 font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">leaderboard</span>
+              <span data-design-text-token="label-lg">Final Results</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-md border-t border-on-surface/10 px-gutter-sm">
+        <p class="font-label text-label-sm text-text-secondary" data-design-text-token="label-sm">Evaluate. Compare. Execute.</p>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Compact Top Bar -->
+      <header class="h-14 sticky top-0 z-20 border-b border-on-surface/10 px-gutter-xl flex items-center justify-between bg-background/80 backdrop-blur-xl shrink-0">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+          <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Round 1 Active · THINK-2-FLOW</span>
+        </div>
+        <div class="flex items-center gap-gutter-md">
+          <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Admin · Dr. Marcus Chen</span>
+        </div>
+      </header>
+
+      <!-- Spacious Content Area -->
+      <main class="flex-1 px-gutter-xl py-gutter-xl max-w-6xl w-full flex flex-col gap-section">
+        <!-- Greeting Header -->
+        <section class="flex flex-col gap-gutter-xs">
+          <h1 class="font-display text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">Good morning.</h1>
+          <p class="font-body text-body-lg text-text-secondary" data-design-text-token="body-lg">Your evaluation workspace is ready.</p>
+        </section>
+
+        <!-- Summary Metrics -->
+        <section aria-label="Evaluation summary metrics" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Total Teams</h2>
+              <span class="w-8 h-8 rounded-sm bg-surface-secondary/80 border border-on-surface/10 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden="true">groups</span>
+              </span>
+            </header>
+            <p class="font-display text-display-lg text-on-surface tabular-nums" data-design-text-token="display-lg">24</p>
+            <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">3 active partitions</p>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Evaluated Teams</h2>
+              <span class="w-8 h-8 rounded-sm bg-success-muted/60 border border-success/20 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px] text-success" aria-hidden="true">check_circle</span>
+              </span>
+            </header>
+            <p class="font-display text-display-lg text-on-surface tabular-nums" data-design-text-token="display-lg">21</p>
+            <p class="font-body text-body-md text-success tabular-nums" data-design-text-token="body-md">87.5% complete</p>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Pending Evaluations</h2>
+              <span class="w-8 h-8 rounded-sm bg-warning-muted/60 border border-warning/20 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">schedule</span>
+              </span>
+            </header>
+            <p class="font-display text-display-lg text-on-surface tabular-nums" data-design-text-token="display-lg">3</p>
+            <p class="font-body text-body-md text-warning" data-design-text-token="body-md">Across 2 judges</p>
+          </article>
+
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Shortlisted Teams</h2>
+              <span class="w-8 h-8 rounded-sm bg-primary-muted/60 border border-primary/20 flex items-center justify-center">
+                <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">verified</span>
+              </span>
+            </header>
+            <p class="font-display text-display-lg text-on-surface tabular-nums" data-design-text-token="display-lg">8</p>
+            <p class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Target for Round 2</p>
+          </article>
+        </section>
+
+        <!-- Current Round & Quick Actions -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-stretch">
+          <!-- Current Round -->
+          <article class="lg:col-span-2 bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-lg" style="background-image: radial-gradient(circle at 0% 0%, rgba(10, 132, 255, 0.12), transparent 60%);">
+            <div class="flex items-start justify-between gap-gutter-md">
+              <div>
+                <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Current Round</p>
+                <h2 class="font-headline text-headline-md text-on-surface mt-1" data-design-text-token="headline-md">Round 1 — THINK-2-FLOW</h2>
+              </div>
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-muted text-on-success-muted border border-success/20 font-label text-label-md">
+                <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                <span data-design-text-token="label-md">In Progress</span>
+              </span>
+            </div>
+
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex items-baseline justify-between">
+                <span class="font-body text-body-md text-text-secondary" data-design-text-token="body-md">Overall evaluation completion</span>
+                <span class="font-headline text-headline-md text-on-surface tabular-nums" data-design-text-token="headline-md">87.5%</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-surface-secondary overflow-hidden">
+                <div class="h-full bg-gradient-to-r from-primary to-on-primary-muted rounded-full" style="width: 87.5%;"></div>
+              </div>
+              <div class="flex items-center justify-between pt-gutter-xs">
+                <span class="font-label text-label-md text-text-secondary tabular-nums" data-design-text-token="label-md">21 of 24 teams evaluated</span>
+                <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Max score: 50 pts</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Quick Actions -->
+          <article class="bg-surface/90 border border-on-surface/10 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Quick Actions</h2>
+            <div class="grid grid-cols-1 gap-gutter-sm">
+              <a href="#" class="flex items-center justify-between px-gutter-md py-2.5 rounded bg-surface-secondary text-on-surface border border-on-surface/10 hover:bg-surface-elevated transition-colors duration-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">View Teams</span>
+                <span class="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden="true">chevron_right</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-md py-2.5 rounded bg-surface-secondary text-on-surface border border-on-surface/10 hover:bg-surface-elevated transition-colors duration-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Manage Partitions</span>
+                <span class="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden="true">chevron_right</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-md py-2.5 rounded bg-surface-secondary text-on-surface border border-on-surface/10 hover:bg-surface-elevated transition-colors duration-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">Evaluation Progress</span>
+                <span class="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden="true">chevron_right</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-md py-2.5 rounded bg-surface-secondary text-on-surface border border-on-surface/10 hover:bg-surface-elevated transition-colors duration-state-change">
+                <span class="font-label text-label-lg" data-design-text-token="label-lg">View Results</span>
+                <span class="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden="true">chevron_right</span>
+              </a>
+            </div>
+          </article>
+        </section>
+
+        <!-- Partition Overview & Recent Activity -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
+          <!-- Partition Overview -->
+          <article class="bg-surface border border-on-surface/10 rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Partition Overview</h2>
+              <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Round 1</span>
+            </header>
+            <div class="divide-y divide-on-surface/10">
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Dr. Elena Vance</p>
+                  <p class="font-body text-body-md text-text-secondary tabular-nums" data-design-text-token="body-md">Partition 1 · 8 completed, 0 pending</p>
+                </div>
+                <span class="font-label text-label-lg text-success tabular-nums" data-design-text-token="label-lg">100%</span>
+              </div>
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Prof. Aris Thorne</p>
+                  <p class="font-body text-body-md text-text-secondary tabular-nums" data-design-text-token="body-md">Partition 2 · 6 completed, 2 pending</p>
+                </div>
+                <span class="font-label text-label-lg text-warning tabular-nums" data-design-text-token="label-lg">75%</span>
+              </div>
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div>
+                  <p class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">Sarah Jenkins</p>
+                  <p class="font-body text-body-md text-text-secondary tabular-nums" data-design-text-token="body-md">Partition 3 · 7 completed, 1 pending</p>
+                </div>
+                <span class="font-label text-label-lg text-warning tabular-nums" data-design-text-token="label-lg">87.5%</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Recent Activity -->
+          <article class="bg-surface border border-on-surface/10 rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Recent Activity</h2>
+              <span class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Today</span>
+            </header>
+            <div class="divide-y divide-on-surface/10">
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+                  <div>
+                    <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Evaluation submitted for <span class="font-mono text-mono-md">AG-01</span></p>
+                    <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Dr. Elena Vance · 46 / 50</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-sm text-text-secondary tabular-nums" data-design-text-token="label-sm">4m ago</span>
+              </div>
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-2 h-2 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+                  <div>
+                    <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Team <span class="font-mono text-mono-md">AG-05</span> marked shortlisted</p>
+                    <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Admin · Round 1 Review</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-sm text-text-secondary tabular-nums" data-design-text-token="label-sm">18m ago</span>
+              </div>
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-2 h-2 rounded-full bg-warning shrink-0" aria-hidden="true"></span>
+                  <div>
+                    <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Marks updated for <span class="font-mono text-mono-md">AG-11</span></p>
+                    <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Prof. Aris Thorne · Draft saved</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-sm text-text-secondary tabular-nums" data-design-text-token="label-sm">32m ago</span>
+              </div>
+              <div class="py-3 flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-2 h-2 rounded-full bg-text-secondary shrink-0" aria-hidden="true"></span>
+                  <div>
+                    <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Judge assignment changed for Partition 3</p>
+                    <p class="font-label text-label-md text-text-secondary" data-design-text-token="label-md">Assigned to Sarah Jenkins</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-sm text-text-secondary tabular-nums" data-design-text-token="label-sm">1h ago</span>
+              </div>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

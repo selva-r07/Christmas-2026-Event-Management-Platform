@@ -1,0 +1,8 @@
+{
+  "name": "LOYOLA - PEM",
+  "description": "agentops-dataverse for monitoring and analyzing AI agent performance metrics in real-time. for a mini hackathon in loyola college",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
