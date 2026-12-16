@@ -4,6 +4,11 @@ import * as XLSX from 'xlsx';
 import { Batch, FacultyProfile, Review, StudentResultRow } from '../types/portal';
 import { formatScore } from './scoring';
 
+function safeExcelText(value: string): string {
+  const str = String(value ?? '');
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
 export function exportFilteredResultsExcel(params: {
   batch: Batch;
   review: Review;
@@ -16,18 +21,18 @@ export function exportFilteredResultsExcel(params: {
 
   const sheetRows = rows.map((row) => {
     const base: Record<string, string | number> = {
-      'Reg. No.': row.student.regNo,
-      'Student Name': row.student.name,
-      'College Email': row.student.email,
-      'Project Title': row.student.projectTitle || '—',
-      'Project Domain': row.student.projectDomain || '—',
+      'Reg. No.': safeExcelText(row.student.regNo),
+      'Student Name': safeExcelText(row.student.name),
+      'College Email': safeExcelText(row.student.email),
+      'Project Title': safeExcelText(row.student.projectTitle || '—'),
+      'Project Domain': safeExcelText(row.student.projectDomain || '—'),
       'Submission Status': row.submission ? 'Submitted' : 'Pending',
       'Evaluations Submitted': `${row.submittedCount}/${activeFaculty.filter((f) => f.active).length}`,
     };
 
     for (const fac of activeFaculty) {
       const ev = row.evaluationsByFaculty[fac.id];
-      base[`${fac.name} (${fac.id.toUpperCase()})`] = ev
+      base[`${safeExcelText(fac.name)} (${fac.id.toUpperCase()})`] = ev
         ? ev.status === 'Submitted'
           ? ev.totalMarks
           : `${ev.totalMarks} (Draft)`

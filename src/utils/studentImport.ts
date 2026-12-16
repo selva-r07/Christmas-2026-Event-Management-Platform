@@ -23,10 +23,16 @@ export function normalizeStudentHeaderKey(header: string): string {
     .replace(/[^a-z0-9]+/g, '');
 }
 
+const MAX_ROSTER_BYTES = 10 * 1024 * 1024;
+const MAX_ROSTER_ROWS = 2000;
+
 export async function parseStudentRosterFile(file: File): Promise<{
   students: ImportedStudentDraft[];
   skippedRows: number;
 }> {
+  if (file.size > MAX_ROSTER_BYTES) {
+    throw new Error('Roster spreadsheet exceeds the 10 MB size limit.');
+  }
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const firstSheetName = workbook.SheetNames[0];
@@ -35,9 +41,11 @@ export async function parseStudentRosterFile(file: File): Promise<{
   }
 
   const sheet = workbook.Sheets[firstSheetName];
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-    defval: '',
-  });
+  const rawRows = XLSX.utils
+    .sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: '',
+    })
+    .slice(0, MAX_ROSTER_ROWS);
 
   const students: ImportedStudentDraft[] = [];
   let skippedRows = 0;

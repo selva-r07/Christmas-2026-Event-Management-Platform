@@ -1,45 +1,65 @@
-# Loyola PEM — Project Evaluation Management Portal Setup
+# Loyola PEM — Project Evaluation Management Portal
 
 Department of Data Science · Loyola College, Chennai.
 
-Permanent academic project evaluation portal built around a `Batch → Students → Reviews` hierarchy, toggleable temporary QR/link student registration & review submission forms, private Supabase S3 document uploads (`PPT/PPTX/PDF/DOC/DOCX`), and per-batch multi-faculty rubric grading.
+Academic project evaluation portal built around a `Batch → Students → Reviews` hierarchy, toggleable temporary QR/link student registration & review submission forms, private Supabase S3 document uploads (`PPT/PPTX/PDF/DOC/DOCX`), and per-batch multi-faculty rubric grading.
 
-## 1. Local Development
+---
+
+## 1. Local Development Setup (After Cloning From GitHub)
+
+**Prerequisites:** Node.js `v20.12+` (recommended `v22+`), `npm`, and access to your `loyola-pemp` Firebase project and Supabase S3 bucket.
 
 ```bash
+# 1. Install dependencies
 npm install
-npm run dev        # http://localhost:3000
-npm run build      # produces dist/
-npm run lint       # eslint + tsc checks
+
+# 2. Create your local .env file from the template (never commit .env)
+cp .env.example .env
 ```
 
-The app uses `firebase-applet-config.json` (public client Firebase config; security is enforced by `firestore.rules` and server-side Firebase token verification for `/api/storage/*`).
+Edit `.env` and fill in your Supabase S3 Storage values:
 
-## 2. Firebase & Supabase S3 Setup (One-Time)
+```env
+SUPABASE_S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_REGION=ap-southeast-1
+SUPABASE_S3_BUCKET=loyola-pem_ai_studio
+SUPABASE_S3_ACCESS_KEY_ID=<your-s3-access-key-id>
+SUPABASE_S3_SECRET_ACCESS_KEY=<your-s3-secret-access-key>
+```
 
-Project: `loyola-pemp`.
-Named Firestore Database: `ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5`.
+Run locally:
+
+```bash
+# Development mode (Express API + Vite on http://localhost:3000)
+npm run dev
+
+# Or build & run production server locally
+npm run build
+npm start
+```
+
+---
+
+## 2. Firebase Console Configuration (`loyola-pemp`)
+
+Client configuration in `firebase-applet-config.json` points to:
+- **Project**: `loyola-pemp`
+- **Firestore Database**: `ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5`
 
 1. **Authentication → Sign-in method**:
-   - Enable **Google** sign-in and configure the **Support email for project**.
-   - Add `localhost` and your AI Studio / deployed domains under **Authentication → Settings → Authorized domains**.
-2. **Firestore Database & Security Rules**:
-   - Confirm named database `ai-studio-loyolapem-957c2549-e654-46f0-a199-b3cde11c5ff5` exists in native mode.
-   - Publish `firestore.rules` in Firebase Console (**Firestore Database → Rules**) or via Firebase CLI:
-     ```bash
-     npm install -g firebase-tools
-     firebase login
-     firebase deploy --only firestore:rules
-     ```
-3. **Supabase S3 Storage (Server-Side Secrets)**:
-   - Configure `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION`, `SUPABASE_S3_BUCKET`, `SUPABASE_S3_ACCESS_KEY_ID`, and `SUPABASE_S3_SECRET_ACCESS_KEY` in AI Studio **Settings → Secrets**.
-4. **Primary Admin Account**:
-   - Sign in via Google (`sylvesterjones557@gmail.com` or any testing Google account while testing mode is active).
-5. **Per-Batch Staff Panel**:
-   - Inside each batch's Admin Workspace, add up to 7 faculty evaluators (`f1`–`f7`) with their Google email addresses.
+   - Keep **Google** sign-in enabled with your project Support Email saved.
+2. **Authentication → Settings → Authorized domains**:
+   - Confirm `localhost` is listed (default) so local login at `http://localhost:3000` works, along with your deployed domain(s).
+3. **Firestore Database → Rules**:
+   - Publish `firestore.rules` (via Firebase Console or `firebase deploy --only firestore:rules`).
 
-## 3. Security Notes
+---
 
-- Students do not have an always-on student portal; they can only access `?link=TOKEN` temporary forms when the Admin turns the specific registration or review link **ON**.
-- Student `Name` and `Reg. No.` are prefilled from the Admin-managed batch roster and locked read-only.
-- Storage uploads restrict document types to `.pdf`, `.ppt`, `.pptx`, `.doc`, `.docx` up to 25 MB.
+## 3. Locking Down Admin Access Before Production Rollout
+
+Currently the portal is in testing mode so any verified Google account can sign in as an Admin (`ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = true` in `src/data/defaults.ts` and `/admins/{uid}` self-create in `firestore.rules`).
+
+When ready to lock Admin login to your 3 official Google emails:
+1. Update `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = false` and add up to 3 emails to `PRODUCTION_ADMIN_EMAILS` in `src/data/defaults.ts`.
+2. Update `isProductionMainAdminEmail()` and `/admins/{adminUid}` `allow create` in `firestore.rules` to `isAdmin()` only, then publish the updated rules.

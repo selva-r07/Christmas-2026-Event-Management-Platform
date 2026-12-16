@@ -11,6 +11,35 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+function loadLocalEnvFile() {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      if (!/^[A-Z0-9_]+$/i.test(key)) continue;
+      if (process.env[key] !== undefined && process.env[key] !== '') continue;
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+        (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+      ) {
+        val = val.slice(1, -1);
+      }
+      process.env[key] = val;
+    }
+  } catch {
+    // Ignore unreadable local .env and rely on process.env
+  }
+}
+
+loadLocalEnvFile();
+
 interface FirebaseAppletConfig {
   projectId: string;
   firestoreDatabaseId?: string;
@@ -24,9 +53,47 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
 const STORAGE_PATH_REGEX =
-  /^batches\/([a-zA-Z0-9_-]{1,80})\/reviews\/([a-zA-Z0-9_-]{1,80})\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9._-]{1,180})$/;
+  /^batches\/([a-zA-Z0-9_-]{1,80})\/reviews\/([a-zA-Z0-9_-]{1,80})\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9][a-zA-Z0-9._-]{0,179})$/;
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'ppt', 'pptx', 'doc', 'docx']);
+const SAFE_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function matchesExpectedSignature(ext: string, buffer: Buffer): boolean {
+  if (buffer.length < 4) return false;
+  if (ext === 'pdf') {
+    return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  if (ext === 'pptx' || ext === 'docx') {
+    // OOXML files are ZIP containers starting with PK\x03\x04
+    return (
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b &&
+      (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07) &&
+      (buffer[3] === 0x04 || buffer[3] === 0x06 || buffer[3] === 0x08)
+    );
+  }
+  if (ext === 'ppt' || ext === 'doc') {
+    // Legacy OLE2 compound binary signature D0 CF 11 E0 A1 B1 1A E1
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0xd0 &&
+      buffer[1] === 0xcf &&
+      buffer[2] === 0x11 &&
+      buffer[3] === 0xe0 &&
+      buffer[4] === 0xa1 &&
+      buffer[5] === 0xb1 &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0xe1
+    );
+  }
+  return false;
+}
 
 function readFirebaseConfig(): FirebaseAppletConfig {
   const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
@@ -64,7 +131,9 @@ interface VerifiedFirebaseUser {
   idToken: string;
 }
 
-async function verifyFirebaseBearer(authHeader: string | undefined): Promise<VerifiedFirebaseUser | null> {
+async function verifyFirebaseBearer(
+  authHeader: string | undefined
+): Promise<VerifiedFirebaseUser | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const idToken = authHeader.slice('Bearer '.length).trim();
   if (!idToken) return null;
@@ -135,7 +204,19 @@ const upload = multer({
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Baseline security headers (preserve iframe embed compatibility for preview)
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
 
   app.get('/api/storage/health', async (req, res) => {
     const s3 = getS3Config();
@@ -157,24 +238,10 @@ async function startServer() {
         })
       );
       res.json({ configured: true, accessible: true });
-    } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'name' in err ? String(err.name) : 'S3Error';
-      const status =
-        err &&
-        typeof err === 'object' &&
-        '$metadata' in err &&
-        err.$metadata &&
-        typeof err.$metadata === 'object' &&
-        'httpStatusCode' in err.$metadata
-          ? Number(err.$metadata.httpStatusCode)
-          : undefined;
+    } catch {
       res.status(502).json({
         configured: true,
         accessible: false,
-        code,
-        status,
-        error: err instanceof Error ? err.message : 'S3 connection failed',
       });
     }
   });
@@ -191,7 +258,7 @@ async function startServer() {
       if (!s3) {
         res.status(503).json({
           error:
-            'Supabase S3 storage secrets are not configured on the server. Add SUPABASE_S3_ENDPOINT, SUPABASE_S3_BUCKET, SUPABASE_S3_ACCESS_KEY_ID, and SUPABASE_S3_SECRET_ACCESS_KEY in Settings -> Secrets.',
+            'Supabase S3 storage secrets are not configured on the server. Add SUPABASE_S3_ENDPOINT, SUPABASE_S3_BUCKET, SUPABASE_S3_ACCESS_KEY_ID, and SUPABASE_S3_SECRET_ACCESS_KEY in Settings -> Secrets or .env.',
         });
         return;
       }
@@ -219,6 +286,13 @@ async function startServer() {
       if (!ALLOWED_EXTENSIONS.has(ext)) {
         res.status(400).json({
           error: 'Unsupported file type. Only PDF, PPT, PPTX, DOC, and DOCX files are allowed.',
+        });
+        return;
+      }
+
+      if (!matchesExpectedSignature(ext, file.buffer)) {
+        res.status(400).json({
+          error: `File content does not match the ".${ext}" document format.`,
         });
         return;
       }
@@ -260,15 +334,20 @@ async function startServer() {
         }
       }
 
-      const safeFileName = file.originalname.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120);
+      const sanitized = file.originalname
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .replace(/^\.+/, '')
+        .slice(0, 120);
+      const safeFileName = sanitized || `submission.${ext}`;
       const storagePath = `batches/${batchId}/reviews/${reviewId}/${studentId}/${Date.now()}_${safeFileName}`;
+      const safeContentType = SAFE_MIME_BY_EXT[ext] || 'application/octet-stream';
 
       await s3.client.send(
         new PutObjectCommand({
           Bucket: s3.bucket,
           Key: storagePath,
           Body: file.buffer,
-          ContentType: file.mimetype || 'application/octet-stream',
+          ContentType: safeContentType,
           ContentDisposition: `attachment; filename="${safeFileName}"`,
         })
       );
@@ -277,9 +356,8 @@ async function startServer() {
         storagePath,
         downloadUrl: `/api/storage/download?path=${encodeURIComponent(storagePath)}`,
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Upload failed.';
-      res.status(500).json({ error: message });
+    } catch {
+      res.status(500).json({ error: 'Document upload failed.' });
     }
   });
 
@@ -299,7 +377,7 @@ async function startServer() {
 
       const rawPath = String(req.query.path || '').trim();
       const match = STORAGE_PATH_REGEX.exec(rawPath);
-      if (!match) {
+      if (!match || rawPath.includes('..')) {
         res.status(400).json({ error: 'Invalid storage path.' });
         return;
       }
@@ -324,8 +402,8 @@ async function startServer() {
       );
 
       res.json({ url });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to generate link.' });
+    } catch {
+      res.status(500).json({ error: 'Failed to generate download link.' });
     }
   });
 
@@ -345,7 +423,7 @@ async function startServer() {
 
       const rawPath = String(req.query.path || '').trim();
       const match = STORAGE_PATH_REGEX.exec(rawPath);
-      if (!match) {
+      if (!match || rawPath.includes('..')) {
         res.status(400).json({ error: 'Invalid storage path.' });
         return;
       }
@@ -373,14 +451,21 @@ async function startServer() {
       }
 
       const bytes = await obj.Body.transformToByteArray();
-      const safeHeaderName = fileName.replace(/["\r\n]/g, '_');
-      res.setHeader('Content-Type', obj.ContentType || 'application/octet-stream');
+      const ext = extractExtension(fileName);
+      const safeContentType = SAFE_MIME_BY_EXT[ext] || 'application/octet-stream';
+      const safeHeaderName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+      res.setHeader('Content-Type', safeContentType);
       res.setHeader('Content-Disposition', `attachment; filename="${safeHeaderName}"`);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.send(Buffer.from(bytes));
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Download failed.' });
+    } catch {
+      res.status(500).json({ error: 'Download failed.' });
     }
+  });
+
+  // Unknown API endpoints return JSON 404 rather than SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found.' });
   });
 
   // Multer file-size error handler
@@ -399,7 +484,10 @@ async function startServer() {
     }
   );
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isProduction =
+    process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
+
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -409,7 +497,7 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('/{*splat}', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

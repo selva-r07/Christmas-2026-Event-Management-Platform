@@ -543,14 +543,18 @@ service cloud.firestore {
     // Temporary QR / link states (zero student PII)
     match /linkTokens/{token} {
       allow get: if isValidId(token) && token.size() >= 20;
-      allow list: if isAdmin();
+      allow list: if isAdmin() && (resource.data.createdByEmail == userEmail() || isProductionMainAdminEmail());
       allow create: if isValidId(token) && token.size() >= 20 && isAdmin()
         && isValidLinkToken(incoming()) && incoming().token == token
+        && incoming().createdByEmail == userEmail()
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(token) && token.size() >= 20 && isAdmin()
+        && (existing().createdByEmail == userEmail() || isProductionMainAdminEmail())
         && isValidLinkToken(incoming()) && incoming().token == existing().token
+        && incoming().createdByEmail == existing().createdByEmail
         && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isValidId(token) && token.size() >= 20 && isAdmin();
+      allow delete: if isValidId(token) && token.size() >= 20 && isAdmin()
+        && (existing().createdByEmail == userEmail() || isProductionMainAdminEmail());
     }
 
     // Append-only Audit Log

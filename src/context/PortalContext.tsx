@@ -569,7 +569,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
     if (isAdminAccount) {
       unsubLinks = onSnapshot(
-        query(collection(db, 'linkTokens'), limit(200)),
+        query(collection(db, 'linkTokens'), where('createdByEmail', '==', email), limit(200)),
         (snap) => {
           setLinkTokens(snap.docs.map((d) => d.data() as LinkToken));
         },
