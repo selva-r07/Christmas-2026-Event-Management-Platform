@@ -560,25 +560,14 @@ export function TemporaryStudentIntakeView({
     });
   }, [phase, priorEntries]);
 
-  // Bytes the student already occupies in this batch across all reviews, shown
-  // as a hint next to each uploader. The API re-checks and is authoritative.
-  const storageUsedMb = useMemo(() => {
-    const seen = new Map<string, number>();
-    const add = (files: UploadedFileMeta[] | undefined) => {
-      for (const f of files ?? []) {
-        const key = f.storagePath || `${f.fieldId}_${f.fileName}`;
-        if (!seen.has(key)) seen.set(key, Number(f.fileSize) || 0);
-      }
-    };
-    if (phase.kind === 'ready_review') {
-      for (const sub of phase.priorSubmissions) add(sub.uploadedFiles);
-      add(phase.existingSubmission?.uploadedFiles);
-    }
-    add(uploadedFiles);
-    let total = 0;
-    for (const size of seen.values()) total += size;
-    return total / (1024 * 1024);
-  }, [phase, uploadedFiles]);
+  // Bytes already uploaded for THIS review, shown as a hint next to each
+  // uploader. The API re-checks against the per-review quota and is authoritative.
+  const storageUsedMb = useMemo(
+    () =>
+      uploadedFiles.reduce((total, f) => total + (Number(f.fileSize) || 0), 0) /
+      (1024 * 1024),
+    [uploadedFiles]
+  );
 
   return (
     <div
@@ -1088,7 +1077,7 @@ export function TemporaryStudentIntakeView({
                             <span className="text-[12px] text-text-secondary">
                               Max size {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)} MB
                               {' · '}
-                              {storageUsedMb.toFixed(1)} of {STUDENT_QUOTA_MB} MB used
+                              {storageUsedMb.toFixed(1)} of {STUDENT_QUOTA_MB} MB used in this review
                             </span>
                             <input
                               type="file"

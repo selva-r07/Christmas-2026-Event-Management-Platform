@@ -36,9 +36,9 @@ export const UPLOAD_FORMAT_ACCEPT_STRING =
 // at ~4.5 MB, so the hosted deployment sets VITE_MAX_UPLOAD_MB=4.
 export const MAX_UPLOAD_MB = Math.max(1, Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25);
 
-// Hard storage quota per student - every document, every review, combined.
-// The API rejects any upload that would push the student over this total, so a
-// student can never occupy more than this in the bucket.
+// Hard storage quota per student **per review** - every document submitted for
+// one review, combined. The API rejects any upload that would push the student
+// over this total, so a student can never occupy more than this for one review.
 export const STUDENT_QUOTA_MB = Math.max(
   1,
   Number(import.meta.env.VITE_STUDENT_QUOTA_MB) || 4

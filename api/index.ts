@@ -81,8 +81,8 @@ const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB) || 25);
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 // Hard storage quota per student: every document across every review of the
-// batch, combined. An upload that would exceed it is rejected - so a single
-// student can never occupy more than this in the bucket.
+// review, combined. An upload that would exceed it is rejected - so a student
+// can never occupy more than this per review in the bucket.
 const STUDENT_QUOTA_MB = Math.max(1, Number(process.env.STUDENT_QUOTA_MB) || 4);
 const STUDENT_QUOTA_BYTES = STUDENT_QUOTA_MB * 1024 * 1024;
 const MAX_QUOTA_PAGES = 25;
@@ -93,7 +93,7 @@ function keySegment(key: string, index: number): string {
 }
 
 /**
- * Sums the bytes a student already occupies in this batch. Stops as soon as the
+ * Sums the bytes a student already occupies for ONE review. Stops as soon as the
  * running total proves the new upload cannot fit, so the common rejection is
  * cheap. Keys that would be replaced by this upload (`fieldId__` prefix) are
  * excluded because they are deleted right after a successful put.
@@ -102,12 +102,13 @@ async function studentUsageBytes(
   client: S3Client,
   bucket: string,
   batchId: string,
+  reviewId: string,
   studentId: string,
   incomingBytes: number,
   replacingFieldId: string,
   replacingFileName: string
 ): Promise<{ usedBytes: number; replacedKeys: string[]; exceeded: boolean }> {
-  const prefix = `batches/${batchId}/reviews/`;
+  const prefix = `batches/${batchId}/reviews/${reviewId}/`;
   const replacePrefix = replacingFieldId ? `${replacingFieldId}__` : '';
   const legacySuffix = replacingFileName ? `_${replacingFileName}` : '';
   let usedBytes = 0;
@@ -128,6 +129,7 @@ async function studentUsageBytes(
     for (const item of page.Contents ?? []) {
       const key = item.Key ?? '';
       if (!key) continue;
+      if (!key.startsWith(prefix)) continue;
       if (keySegment(key, 0) !== 'batches' || keySegment(key, 1) !== batchId) continue;
       if (keySegment(key, 4) !== studentId) continue;
       const name = keySegment(key, 5);
@@ -460,6 +462,7 @@ export function createApp(): express.Express {
         s3.client,
         s3.bucket,
         batchId,
+        reviewId,
         studentId,
         file.size,
         fieldId,
@@ -468,8 +471,8 @@ export function createApp(): express.Express {
       if (usage.exceeded) {
         res.status(413).json({
           error:
-            `Storage limit reached: each student may store at most ${STUDENT_QUOTA_MB} MB of ` +
-            `documents across all reviews (${formatMegabytes(usage.usedBytes)} MB already used, ` +
+            `Storage limit reached: each student may store at most ${STUDENT_QUOTA_MB} MB ` +
+            `per review (${formatMegabytes(usage.usedBytes)} MB already used in this review, ` +
             `this file is ${formatMegabytes(file.size)} MB). Replace or remove an earlier document, ` +
             `or upload a smaller file.`,
           quota: { usedBytes: usage.usedBytes, limitBytes: STUDENT_QUOTA_BYTES },
