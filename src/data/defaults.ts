@@ -116,7 +116,7 @@ export const DEFAULT_REVIEW_0_FIELDS: FormFieldDef[] = [
     helperText: 'Upload PPT, PPTX, PDF, DOC, or DOCX (max 25 MB).',
     required: true,
     acceptedFormats: ['pdf', 'ppt', 'pptx', 'doc', 'docx'],
-    maxFileSizeMb: 25,
+    maxFileSizeMb: Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25,
   },
 ];
 
