@@ -56,10 +56,18 @@ Client configuration in `firebase-applet-config.json` points to:
 
 ---
 
-## 3. Locking Down Admin Access Before Production Rollout
+## 3. Admin Allowlist (Locked Down)
 
-Currently the portal is in testing mode so any verified Google account can sign in as an Admin (`ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = true` in `src/data/defaults.ts` and `/admins/{uid}` self-create in `firestore.rules`).
+Admin access is allowlist-only. `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE` is `false`, and `/admins/{uid}` is an audit record — it no longer grants privileges.
 
-When ready to lock Admin login to your 3 official Google emails:
-1. Update `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = false` and add up to 3 emails to `PRODUCTION_ADMIN_EMAILS` in `src/data/defaults.ts`.
-2. Update `isProductionMainAdminEmail()` and `/admins/{adminUid}` `allow create` in `firestore.rules` to `isAdmin()` only, then publish the updated rules.
+**The allowlist lives in two places and they must stay identical:**
+1. `src/data/defaults.ts` → `PRODUCTION_ADMIN_EMAILS`
+2. `firestore.rules` → `isProductionMainAdminEmail()`
+
+To add/remove an admin:
+1. Edit both lists (currently 1 email: `sylvesterjones557@gmail.com`; two slots are commented out).
+2. `npm run build` and push — Vercel redeploys the frontend.
+3. Publish the rules: `npx firebase deploy --only firestore:rules --project loyola-pemp`
+   (or Firebase Console → Firestore → Rules → paste `firestore.rules`).
+
+Any `/admins/{uid}` documents created during testing are now inert (they grant nothing). They can be deleted from the Firebase Console for cleanliness.

@@ -384,21 +384,26 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const isProductionAdmin = PRODUCTION_ADMIN_EMAILS.some(
           (e) => e.trim().toLowerCase() === email
         );
-        let adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
-        let adminFlag =
+        // Admin access is allowlist-only. The /admins document is kept as an
+        // audit record and is NOT an authorization source (see firestore.rules).
+        const adminFlag =
           intent !== 'faculty' &&
-          (isProductionAdmin ||
-            adminDocSnap.exists() ||
-            (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE));
+          (isProductionAdmin || (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE));
 
-        if (adminFlag && !adminDocSnap.exists()) {
-          await setDoc(doc(db, 'admins', user.uid), {
-            uid: user.uid,
-            email,
-            displayName: user.displayName || 'Department Admin',
-            createdAt: serverTimestamp(),
-          });
-          adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
+        if (adminFlag) {
+          try {
+            const adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
+            if (!adminDocSnap.exists()) {
+              await setDoc(doc(db, 'admins', user.uid), {
+                uid: user.uid,
+                email,
+                displayName: user.displayName || 'Department Admin',
+                createdAt: serverTimestamp(),
+              });
+            }
+          } catch (err) {
+            console.warn('Unable to write admin audit record:', err);
+          }
         }
 
         if (adminFlag) {

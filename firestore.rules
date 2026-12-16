@@ -42,16 +42,20 @@ service cloud.firestore {
         && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
     }
 
-    // Production allowlist placeholder (later restrict to 3 main admin Google emails)
+    // 🔒 Admin allowlist. Mirror of PRODUCTION_ADMIN_EMAILS in src/data/defaults.ts.
+    // Only these verified Google accounts are admins. Keep both lists identical.
     function isProductionMainAdminEmail() {
-      return userEmail() in ['sylvesterjones557@gmail.com'];
+      return userEmail() in [
+        'sylvesterjones557@gmail.com'
+        // , 'second.admin@loyolacollege.edu'
+        // , 'third.admin@loyolacollege.edu'
+      ];
     }
 
+    // Authorization is allowlist-only. The /admins/{uid} document is an audit
+    // record, never a privilege grant (otherwise anyone could self-register).
     function isAdmin() {
-      return isVerifiedGoogleUser() && (
-        isProductionMainAdminEmail()
-        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedGoogleUser() && isProductionMainAdminEmail();
     }
 
     function isBatchOwnerAdmin(batchId) {
@@ -332,13 +336,12 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Admins (Testing Mode: any verified Google account signing in as Admin can register own /admins/{uid};
-    // switch to `isAdmin()` only on `create` once the 3 production admin emails are finalized)
+    // Admin audit records — only allowlisted admins may read or create them.
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedGoogleUser() && request.auth.uid == adminUid));
+      allow get: if isValidId(adminUid) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(adminUid)
-        && isVerifiedGoogleUser()
+        && isAdmin()
         && request.auth.uid == adminUid
         && isValidAdminUser(incoming())
         && incoming().uid == adminUid

@@ -6,12 +6,20 @@ import {
 } from '../types/portal';
 
 export const PRIMARY_ADMIN_EMAIL = 'sylvesterjones557@gmail.com';
-// Testing mode: allow any verified Google account to sign in as Admin for testing.
-// Set to false and populate up to 3 emails in PRODUCTION_ADMIN_EMAILS when locking down.
-export const ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = true;
+
+// 🔒 Admin allowlist. ONLY these Google accounts can enter the admin space.
+// Keep this list EXACTLY in sync with isProductionMainAdminEmail() in firestore.rules.
 export const PRODUCTION_ADMIN_EMAILS: readonly string[] = [
   PRIMARY_ADMIN_EMAIL,
+  // TODO: second admin Google email
+  // 'second.admin@loyolacollege.edu',
+  // TODO: third admin Google email
+  // 'third.admin@loyolacollege.edu',
 ];
+
+// Security: must stay false in production. When true, ANY verified Google
+// account that clicks "Admin Sign In" is granted admin access.
+export const ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = false;
 export const DEFAULT_FACULTY_DESIGNATION = 'Assistant Professor';
 export const DEFAULT_DEPARTMENT_NAME = 'Department of Data Science';
 export const DEFAULT_INSTITUTION_NAME = 'Loyola College, Chennai';
