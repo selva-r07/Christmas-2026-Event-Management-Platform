@@ -9,6 +9,7 @@ export type AdminViewId =
   | 'marking-schemes'
   | 'results-table'
   | 'faculty-panel'
+  | 'admin-settings'
   | 'audit-log';
 
 export type FacultyViewId =

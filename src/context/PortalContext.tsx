@@ -34,6 +34,7 @@ import {
   DEFAULT_FACULTY_DESIGNATION,
   DEFAULT_PORTAL_CONFIG,
   MAX_FACULTY_SLOTS,
+  PRIMARY_ADMIN_EMAIL,
   PRODUCTION_ADMIN_EMAILS,
   SAMPLE_STUDENT_ROSTER,
 } from '../data/defaults';
@@ -84,6 +85,13 @@ interface PortalContextValue {
   authReady: boolean;
   authRole: AuthRole;
   isAdminAccount: boolean;
+  /** Root admin email hardcoded in firestore.rules; only this account can edit the allowlist. */
+  rootAdminEmail: string;
+  isRootAdminAccount: boolean;
+  /** Companion admin emails stored in adminSettings/allowlist (Firestore-backed). */
+  companionAdminEmails: string[];
+  adminEmailsLoading: boolean;
+  saveCompanionAdminEmails: (emails: string[]) => Promise<void>;
   matchedFaculty: FacultyProfile | null;
   activeWorkspaceRole: 'admin' | 'faculty' | null;
   setWorkspaceRoleOverride: (role: 'admin' | 'faculty' | null) => void;
@@ -267,6 +275,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdminAccount, setIsAdminAccount] = useState(false);
+  const [isRootAdminAccount, setIsRootAdminAccount] = useState(false);
+  const [companionAdminEmails, setCompanionAdminEmails] = useState<string[]>([]);
+  const [adminEmailsLoading, setAdminEmailsLoading] = useState(true);
   const [staffCandidateBatches, setStaffCandidateBatches] = useState<Batch[]>([]);
   const [roleChecked, setRoleChecked] = useState(false);
   const [workspaceRoleOverride, setWorkspaceRoleOverride] = useState<'admin' | 'faculty' | null>(
@@ -360,6 +371,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
       if (!user) {
         setIsAdminAccount(false);
+        setIsRootAdminAccount(false);
+        setCompanionAdminEmails([]);
+        setAdminEmailsLoading(false);
         setStaffCandidateBatches([]);
         setWorkspaceRoleOverride(null);
         setRoleChecked(true);
@@ -381,14 +395,40 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pendingIntentRef.current = null;
 
       try {
-        const isProductionAdmin = PRODUCTION_ADMIN_EMAILS.some(
+        const isRootAdmin = PRODUCTION_ADMIN_EMAILS.some(
           (e) => e.trim().toLowerCase() === email
         );
-        // Admin access is allowlist-only. The /admins document is kept as an
-        // audit record and is NOT an authorization source (see firestore.rules).
+
+        // Read the Firestore-backed companion admin allowlist. This doc is
+        // readable by any signed-in verified user (it only contains emails) and
+        // writable only by the root admin (see firestore.rules).
+        let companions: string[] = [];
+        try {
+          const allowSnap = await getDoc(doc(db, 'adminSettings', 'allowlist'));
+          const raw = allowSnap.exists()
+            ? (allowSnap.data() as { emails?: unknown }).emails
+            : undefined;
+          if (Array.isArray(raw)) {
+            companions = raw
+              .filter((v): v is string => typeof v === 'string')
+              .map((v) => v.trim().toLowerCase())
+              .filter(Boolean);
+          }
+        } catch (err) {
+          console.warn('Unable to read admin allowlist:', err);
+        }
+        setCompanionAdminEmails(companions);
+        setIsRootAdminAccount(isRootAdmin);
+        setAdminEmailsLoading(false);
+
+        const isCompanionAdmin = companions.includes(email);
+        // Admin access is allowlist-only (root + companions). The /admins
+        // document is kept as an audit record, NOT an authorization source.
         const adminFlag =
           intent !== 'faculty' &&
-          (isProductionAdmin || (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE));
+          (isRootAdmin ||
+            isCompanionAdmin ||
+            (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE));
 
         if (adminFlag) {
           try {
@@ -514,6 +554,64 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
     return unsubscribe;
   }, [writeAuditLog]);
+
+  // Keep the companion admin list live for the Admin Settings page.
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const unsub = onSnapshot(
+      doc(db, 'adminSettings', 'allowlist'),
+      (snap) => {
+        const raw = snap.exists()
+          ? (snap.data() as { emails?: unknown }).emails
+          : undefined;
+        if (Array.isArray(raw)) {
+          setCompanionAdminEmails(
+            raw
+              .filter((v): v is string => typeof v === 'string')
+              .map((v) => v.trim().toLowerCase())
+              .filter(Boolean)
+          );
+        } else {
+          setCompanionAdminEmails([]);
+        }
+        setAdminEmailsLoading(false);
+      },
+      (error) => {
+        console.warn('Admin allowlist subscription issue:', error);
+        setAdminEmailsLoading(false);
+      }
+    );
+    return unsub;
+  }, [firebaseUser]);
+
+  const saveCompanionAdminEmails: PortalContextValue['saveCompanionAdminEmails'] =
+    useCallback(
+      async (emails) => {
+        const clean = Array.from(
+          new Set(
+            emails
+              .map((e) => e.trim().toLowerCase())
+              .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))
+          )
+        ).slice(0, 20);
+        try {
+          await setDoc(
+            doc(db, 'adminSettings', 'allowlist'),
+            {
+              emails: clean,
+              updatedByEmail: auth.currentUser?.email?.trim().toLowerCase() || '',
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+          setCompanionAdminEmails(clean);
+          showToast('Companion admins updated', 'success');
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/allowlist');
+        }
+      },
+      [showToast]
+    );
 
   const authRole: AuthRole = useMemo(() => {
     if (!firebaseUser) return 'public';
@@ -1642,6 +1740,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     authReady,
     authRole,
     isAdminAccount,
+    rootAdminEmail: PRIMARY_ADMIN_EMAIL,
+    isRootAdminAccount,
+    companionAdminEmails,
+    adminEmailsLoading,
+    saveCompanionAdminEmails,
     matchedFaculty,
     activeWorkspaceRole,
     setWorkspaceRoleOverride,

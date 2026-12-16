@@ -42,20 +42,23 @@ service cloud.firestore {
         && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
     }
 
-    // 🔒 Admin allowlist. Mirror of PRODUCTION_ADMIN_EMAILS in src/data/defaults.ts.
-    // Only these verified Google accounts are admins. Keep both lists identical.
-    function isProductionMainAdminEmail() {
-      return userEmail() in [
-        'sylvesterjones557@gmail.com'
-        // , 'second.admin@loyolacollege.edu'
-        // , 'third.admin@loyolacollege.edu'
-      ];
+    // 🔒 Root admin. Fixed here — mirror of PRIMARY_ADMIN_EMAIL in src/data/defaults.ts.
+    // Only this account may edit the runtime companion-admin allowlist.
+    function isRootAdminEmail() {
+      return userEmail() in ['sylvesterjones557@gmail.com'];
     }
 
-    // Authorization is allowlist-only. The /admins/{uid} document is an audit
-    // record, never a privilege grant (otherwise anyone could self-register).
+    // Companion admins live in adminSettings/allowlist (managed from Admin Settings
+    // in the app). They get exactly the same powers as the root admin.
+    function isCompanionAdminEmail() {
+      return exists(/databases/$(database)/documents/adminSettings/allowlist)
+        && userEmail() in get(/databases/$(database)/documents/adminSettings/allowlist).data.get('emails', []);
+    }
+
+    // Authorization is allowlist-only (root + companions). The /admins/{uid}
+    // document is an audit record, never a privilege grant.
     function isAdmin() {
-      return isVerifiedGoogleUser() && isProductionMainAdminEmail();
+      return isVerifiedGoogleUser() && (isRootAdminEmail() || isCompanionAdminEmail());
     }
 
     function isBatchOwnerAdmin(batchId) {
@@ -65,7 +68,6 @@ service cloud.firestore {
         && (
           b.ownerAdminUid == request.auth.uid
           || b.ownerAdminEmail == userEmail()
-          || isProductionMainAdminEmail()
         );
     }
 
@@ -336,6 +338,21 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Runtime admin allowlist (companion admins). Readable by any verified user so
+    // the app can resolve the admin role; writable only by the root admin.
+    match /adminSettings/{docId} {
+      allow get: if isValidId(docId) && docId == 'allowlist' && isVerifiedGoogleUser();
+      allow list: if false;
+      allow create, update: if isValidId(docId)
+        && docId == 'allowlist'
+        && isVerifiedGoogleUser()
+        && isRootAdminEmail()
+        && incoming().emails is list
+        && incoming().emails.size() <= 20
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // Admin audit records — only allowlisted admins may read or create them.
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isAdmin();
@@ -362,12 +379,10 @@ service cloud.firestore {
     // Academic Batches -> Staff / Students / Reviews / Submissions / Evaluations
     match /batches/{batchId} {
       allow get: if isValidId(batchId) && (
-        (isAdmin() && (existing().ownerAdminUid == request.auth.uid || existing().ownerAdminEmail == userEmail() || isProductionMainAdminEmail()))
+        isAdmin()
         || (isVerifiedGoogleUser() && userEmail() in existing().staffEmails)
       );
-      allow list: if (
-        isAdmin() && (resource.data.ownerAdminUid == request.auth.uid || resource.data.ownerAdminEmail == userEmail() || isProductionMainAdminEmail())
-      ) || (
+      allow list: if isAdmin() || (
         isVerifiedGoogleUser() && userEmail() in resource.data.staffEmails
       );
       allow create: if isValidId(batchId) && isAdmin() && isValidBatch(incoming())
@@ -546,18 +561,16 @@ service cloud.firestore {
     // Temporary QR / link states (zero student PII)
     match /linkTokens/{token} {
       allow get: if isValidId(token) && token.size() >= 20;
-      allow list: if isAdmin() && (resource.data.createdByEmail == userEmail() || isProductionMainAdminEmail());
+      allow list: if isAdmin();
       allow create: if isValidId(token) && token.size() >= 20 && isAdmin()
         && isValidLinkToken(incoming()) && incoming().token == token
         && incoming().createdByEmail == userEmail()
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(token) && token.size() >= 20 && isAdmin()
-        && (existing().createdByEmail == userEmail() || isProductionMainAdminEmail())
         && isValidLinkToken(incoming()) && incoming().token == existing().token
         && incoming().createdByEmail == existing().createdByEmail
         && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isValidId(token) && token.size() >= 20 && isAdmin()
-        && (existing().createdByEmail == userEmail() || isProductionMainAdminEmail());
+      allow delete: if isValidId(token) && token.size() >= 20 && isAdmin();
     }
 
     // Append-only Audit Log

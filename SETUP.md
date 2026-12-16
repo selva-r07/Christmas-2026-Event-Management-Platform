@@ -56,18 +56,26 @@ Client configuration in `firebase-applet-config.json` points to:
 
 ---
 
-## 3. Admin Allowlist (Locked Down)
+## 3. Admin Access (Root + Companion Admins)
 
 Admin access is allowlist-only. `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE` is `false`, and `/admins/{uid}` is an audit record — it no longer grants privileges.
 
-**The allowlist lives in two places and they must stay identical:**
-1. `src/data/defaults.ts` → `PRODUCTION_ADMIN_EMAILS`
-2. `firestore.rules` → `isProductionMainAdminEmail()`
+**Two tiers:**
 
-To add/remove an admin:
-1. Edit both lists (currently 1 email: `sylvesterjones557@gmail.com`; two slots are commented out).
-2. `npm run build` and push — Vercel redeploys the frontend.
-3. Publish the rules: `npx firebase deploy --only firestore:rules --project loyola-pemp`
-   (or Firebase Console → Firestore → Rules → paste `firestore.rules`).
+| Tier | Where it lives | Who can change it |
+|---|---|---|
+| **Root admin** | `src/data/defaults.ts` → `PRIMARY_ADMIN_EMAIL` and `firestore.rules` → `isRootAdminEmail()` (must be identical) | Code change + rules publish |
+| **Companion admins** | Firestore `adminSettings/allowlist` → `emails: string[]` | Root admin, from Admin → Admin Settings in the app |
+
+Companion admins get exactly the same powers as the root admin (all batches, all staff, results, audit trail) except editing the companion list itself.
+
+To add a companion admin:
+1. Sign in as the root admin (`sylvesterjones557@gmail.com`).
+2. Admin Settings → type the Google email → Add → Save Admin List.
+3. That person signs out and signs back in (role is resolved at sign-in).
+
+To change the root admin (rare):
+1. Update `PRIMARY_ADMIN_EMAIL` in `src/data/defaults.ts` and `isRootAdminEmail()` in `firestore.rules`.
+2. `npm run build` and push, then publish the rules: `npx firebase deploy --only firestore:rules --project loyola-pemp`
 
 Any `/admins/{uid}` documents created during testing are now inert (they grant nothing). They can be deleted from the Firebase Console for cleanliness.

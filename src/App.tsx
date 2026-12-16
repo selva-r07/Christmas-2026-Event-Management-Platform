@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LayoutShell } from './components/LayoutShell';
 import { PortalProvider, usePortal } from './context/PortalContext';
+import { AdminSettingsView } from './views/AdminSettingsView';
 import { AuditLogView } from './views/AuditLogView';
 import { BatchOverviewView } from './views/BatchOverviewView';
 import { FacultyDashboardView } from './views/FacultyDashboardView';
@@ -102,6 +103,8 @@ function WorkspaceRouter() {
         return <ResultsTableView />;
       case 'faculty-panel':
         return <FacultyPanelView />;
+      case 'admin-settings':
+        return <AdminSettingsView />;
       case 'audit-log':
         return <AuditLogView />;
       case 'faculty-dashboard':

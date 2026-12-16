@@ -13,6 +13,7 @@ import {
   Menu,
   PanelLeft,
   QrCode,
+  Settings,
   SlidersHorizontal,
   Table2,
   Users,
@@ -60,7 +61,10 @@ export function LayoutShell({ children }: LayoutShellProps) {
   // Full-canvas master board (no left sidebar) when admin has not entered a batch or is viewing audit trail
   const isMasterAdminCanvas =
     isAdminView &&
-    (!activeBatch || activeView === 'universal-board' || activeView === 'audit-log');
+    (!activeBatch ||
+      activeView === 'universal-board' ||
+      activeView === 'admin-settings' ||
+      activeView === 'audit-log');
 
   const identityName = isAdminView
     ? firebaseUser?.displayName || firebaseUser?.email || 'Batch Admin'
@@ -92,6 +96,8 @@ export function LayoutShell({ children }: LayoutShellProps) {
         return 'Evaluation Results Sheet';
       case 'faculty-panel':
         return 'Batch Staff Panel';
+      case 'admin-settings':
+        return 'Admin Settings';
       case 'audit-log':
         return 'Audit Trail';
       case 'faculty-dashboard':
@@ -238,6 +244,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                       <Table2 className={iconClass(activeView === 'results-table')} />
                       <span>Results &amp; Exports</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('admin-settings')}
+                      className={navLinkClass(activeView === 'admin-settings')}
+                    >
+                      <Settings className={iconClass(activeView === 'admin-settings')} />
+                      <span>Admin Settings</span>
+                    </button>
                   </div>
                 </>
               ) : (
@@ -383,6 +397,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     <span>Audit Trail</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('admin-settings')}
+                  className="apple-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-[10px] text-[12.5px] font-medium"
+                >
+                  <Settings className="w-3.5 h-3.5 text-[#0A84FF]" />
+                  <span>Admin Settings</span>
+                </button>
               </>
             ) : (
               <>
@@ -423,6 +445,17 @@ export function LayoutShell({ children }: LayoutShellProps) {
               </>
             )}
 
+            {isAdminView && !isMasterAdminCanvas && (
+              <button
+                type="button"
+                onClick={() => handleNavClick('admin-settings')}
+                title="Admin settings"
+                aria-label="Admin settings"
+                className="p-1.5 rounded-[8px] text-text-secondary hover:text-on-surface hover:bg-white/[0.07] shrink-0"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            )}
             <div className="flex items-center gap-2 pl-2 border-l border-white/[0.08]">
               <div className="w-6 h-6 rounded-full bg-[#2C2C2E] border border-white/[0.12] flex items-center justify-center text-[10px] font-semibold text-on-surface">
                 {identityInitials}
@@ -482,6 +515,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     <span>Audit Trail</span>
                   </>
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavClick('admin-settings')}
+                aria-label="Admin settings"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[9px] text-text-secondary hover:text-on-surface"
+              >
+                <Settings className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -602,6 +643,14 @@ export function LayoutShell({ children }: LayoutShellProps) {
                     >
                       <Table2 className={iconClass(activeView === 'results-table')} />
                       <span>Results</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('admin-settings')}
+                      className={navLinkClass(activeView === 'admin-settings')}
+                    >
+                      <Settings className={iconClass(activeView === 'admin-settings')} />
+                      <span>Admin Settings</span>
                     </button>
                   </>
                 ) : (
