@@ -1,14 +1,13 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Loader2,
   Lock,
   Mail,
-  Plus,
-  Save,
+  Send,
   ShieldCheck,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 
@@ -17,63 +16,65 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export function AdminSettingsView() {
   const {
     firebaseUser,
-    rootAdminEmail,
-    isRootAdminAccount,
-    companionAdminEmails,
-    adminEmailsLoading,
-    saveCompanionAdminEmails,
+    adminEmail,
+    pendingAdminInviteEmail,
+    adminAccessLoading,
+    sendAdminInvite,
+    cancelAdminInvite,
   } = usePortal();
 
-  const [draft, setDraft] = useState<string[]>([]);
-  const [newEmail, setNewEmail] = useState('');
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    setDraft(companionAdminEmails);
-    setDirty(false);
-  }, [companionAdminEmails]);
+  const signedInEmail = (firebaseUser?.email ?? '').trim().toLowerCase();
+  const currentAdminEmail = adminEmail.trim().toLowerCase();
+  const isCurrentAdmin = !!signedInEmail && signedInEmail === currentAdminEmail;
 
-  const addEmail = () => {
-    const email = newEmail.trim().toLowerCase();
+  const handleSendInvite = async (e: FormEvent) => {
+    e.preventDefault();
     setError(null);
-    if (!email) return;
+    setNotice(null);
+    const email = inviteEmail.trim().toLowerCase();
     if (!EMAIL_RE.test(email)) {
       setError('Enter a valid Google email address.');
       return;
     }
-    if (email === rootAdminEmail.toLowerCase()) {
-      setError('The root admin is always included and cannot be added again.');
+    if (email === currentAdminEmail) {
+      setError('That email is already the current admin.');
       return;
     }
-    if (draft.includes(email)) {
-      setError('That email is already a companion admin.');
-      return;
-    }
-    setDraft((prev) => [...prev, email]);
-    setNewEmail('');
-    setDirty(true);
-  };
-
-  const removeEmail = (email: string) => {
-    setDraft((prev) => prev.filter((e) => e !== email));
-    setDirty(true);
-    setError(null);
-  };
-
-  const handleSave = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!isRootAdminAccount || !dirty) return;
-    setSaving(true);
-    setError(null);
+    setSending(true);
     try {
-      await saveCompanionAdminEmails(draft);
-      setDirty(false);
-    } catch {
-      setError('Unable to save the admin list. Check your connection and try again.');
+      await sendAdminInvite(email);
+      setInviteEmail('');
+      setNotice(
+        `Invitation recorded for ${email}. They become the only admin the moment they sign in with Google.`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to send the invitation. Try again.'
+      );
     } finally {
-      setSaving(false);
+      setSending(false);
+    }
+  };
+
+  const handleCancelInvite = async () => {
+    setError(null);
+    setNotice(null);
+    setCancelling(true);
+    try {
+      await cancelAdminInvite();
+      setNotice('Pending invitation cancelled. Nothing changed.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to cancel the invitation. Try again.'
+      );
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -84,153 +85,155 @@ export function AdminSettingsView() {
           Department · Access Control
         </span>
         <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-on-surface mt-0.5">
-          Admin Settings
+          Admin Access
         </h1>
         <p className="text-[13.5px] text-text-secondary max-w-2xl">
-          Control who can enter the admin space. Companion admins share the same powers as the
-          root admin across every batch.
+          There is one admin at a time. To hand over the admin seat, invite a Google account —
+          once they sign in with Google they become the only admin and your account loses admin
+          access.
         </p>
       </div>
 
-      {/* Root admin */}
+      {/* Current single admin */}
       <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#0A84FF]" />
-          <h2 className="text-[16px] font-semibold text-on-surface">Root Admin</h2>
+          <h2 className="text-[16px] font-semibold text-on-surface">Current Admin</h2>
           <span className="ml-1 inline-flex items-center gap-1 rounded-[6px] bg-[#0A84FF]/10 border border-[#0A84FF]/25 px-2 py-0.5 text-[10.5px] font-semibold text-[#0A84FF]">
             <Lock className="w-3 h-3" />
-            LOCKED
+            ONLY ADMIN
           </span>
         </div>
         <p className="text-[13px] text-text-secondary">
-          This account is fixed in the security rules and cannot be changed from the app. It is
-          the only account allowed to edit the companion list.
+          This is the single Google account allowed to enter the admin space. Any other account
+          that tries to sign in through the admin login is rejected. The staff login of a batch
+          only works while this admin is active.
         </p>
-        <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5 font-mono text-[13px] text-on-surface">
-          {rootAdminEmail}
+        <div className="apple-surface-inset rounded-[12px] px-3.5 py-2.5 font-mono text-[13px] text-on-surface truncate">
+          {adminAccessLoading ? '…' : adminEmail}
         </div>
-        {!isRootAdminAccount && (
-          <p className="text-[12.5px] text-warning inline-flex items-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            You are signed in as a companion admin. Only the root admin can change this list.
-          </p>
-        )}
       </section>
 
-      {/* Companion admins */}
+      {/* Transfer / invite */}
       <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#0A84FF]" />
+            <Send className="w-4 h-4 text-[#0A84FF]" />
             <div>
-              <h2 className="text-[16px] font-semibold text-on-surface">Companion Admins</h2>
+              <h2 className="text-[16px] font-semibold text-on-surface">Transfer Admin Seat</h2>
               <p className="text-[12.5px] text-text-secondary">
-                Google accounts that get full admin access, identical to the root admin.
+                Invite the next admin with a valid Google email address. Only that exact Google
+                account can accept the seat.
               </p>
             </div>
           </div>
-          <span className="shrink-0 text-[12px] font-mono text-text-secondary">
-            {adminEmailsLoading ? '…' : `${draft.length} added`}
-          </span>
         </div>
 
-        {adminEmailsLoading ? (
+        {adminAccessLoading ? (
           <div className="apple-surface-inset rounded-[14px] p-6 flex items-center justify-center gap-2 text-[13px] text-text-secondary">
             <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-            <span>Loading admin list…</span>
+            <span>Loading admin access…</span>
           </div>
-        ) : draft.length === 0 ? (
-          <div className="apple-surface-inset rounded-[14px] p-6 text-center text-[13px] text-text-secondary">
-            No companion admins yet. Only {rootAdminEmail} can enter admin.
+        ) : !isCurrentAdmin ? (
+          <p className="text-[12.5px] text-warning inline-flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            Only the current admin can transfer the admin seat.
+          </p>
+        ) : pendingAdminInviteEmail ? (
+          <div className="apple-surface-inset rounded-[14px] px-3.5 py-3.5 flex flex-col gap-3 border border-[#0A84FF]/25">
+            <div className="flex items-start justify-between gap-3">
+              <span className="min-w-0 inline-flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                <span className="min-w-0">
+                  <span className="block font-mono text-[13.5px] text-on-surface truncate">
+                    {pendingAdminInviteEmail}
+                  </span>
+                  <span className="block text-[11.5px] text-text-secondary">
+                    Invited · waiting for their Google sign-in
+                  </span>
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCancelInvite()}
+                disabled={cancelling}
+                className="apple-btn-secondary min-h-[38px] px-3.5 rounded-[10px] text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-40"
+              >
+                {cancelling ? (
+                  <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Cancel Invitation</span>
+              </button>
+            </div>
+            <p className="text-[12.5px] text-text-secondary">
+              The moment{' '}
+              <span className="font-mono text-on-surface">{pendingAdminInviteEmail}</span> signs in
+              with Google, they become the only admin and your account loses admin access
+              immediately.
+            </p>
           </div>
         ) : (
-          <ul className="flex flex-col gap-2">
-            {draft.map((email) => (
-              <li
-                key={email}
-                className="apple-surface-inset rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-3"
-              >
-                <span className="min-w-0 inline-flex items-center gap-2">
-                  <Mail className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
-                  <span className="font-mono text-[13px] text-on-surface truncate">{email}</span>
-                </span>
-                {isRootAdminAccount && (
-                  <button
-                    type="button"
-                    onClick={() => removeEmail(email)}
-                    className="p-1.5 rounded-[8px] text-text-secondary hover:text-danger hover:bg-white/[0.07] shrink-0"
-                    aria-label={`Remove ${email}`}
-                    title="Remove companion admin"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {isRootAdminAccount ? (
-          <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-3 pt-1">
+          <form onSubmit={(e) => void handleSendInvite(e)} className="flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <input
                 type="email"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                placeholder="companion.admin@loyolacollege.edu"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="new.admin@gmail.com"
+                autoComplete="off"
+                spellCheck={false}
                 className="flex-1 w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] font-mono text-on-surface"
               />
               <button
-                type="button"
-                onClick={addEmail}
-                className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add</span>
-              </button>
-            </div>
-
-            {error && (
-              <div className="rounded-[10px] bg-danger/10 border border-danger/30 p-3 text-[12.5px] text-danger">
-                {error}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.08]">
-              <span className="text-[12px] text-text-secondary">
-                {dirty ? 'Unsaved changes to the admin list.' : 'Admin list synced.'}
-              </span>
-              <button
                 type="submit"
-                disabled={saving || !dirty}
-                className="apple-btn-primary min-h-[42px] px-5 rounded-[11px] text-[13.5px] font-semibold inline-flex items-center gap-2 disabled:opacity-40"
+                disabled={sending}
+                className="apple-btn-primary min-h-[42px] px-5 rounded-[11px] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-40"
               >
-                {saving ? (
+                {sending ? (
                   <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
                 ) : (
-                  <Save className="w-4 h-4" />
+                  <Send className="w-4 h-4" />
                 )}
-                <span>Save Admin List</span>
+                <span>Send Admin Invite</span>
               </button>
             </div>
+            <p className="text-[12px] text-text-secondary">
+              No email is sent from the portal — the invitation is recorded securely against that
+              email address. Tell the person to sign in through the Admin login with this exact
+              Google account.
+            </p>
           </form>
-        ) : (
-          <p className="text-[12.5px] text-text-secondary inline-flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5" />
-            Read-only. Ask the root admin to add or remove companion admins.
-          </p>
+        )}
+
+        {error && (
+          <div className="rounded-[10px] bg-danger/10 border border-danger/30 p-3 text-[12.5px] text-danger">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="rounded-[10px] bg-success/10 border border-success/30 p-3 text-[12.5px] text-success inline-flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{notice}</span>
+          </div>
         )}
       </section>
 
       <section className="rounded-[16px] bg-[#0A84FF]/[0.06] border border-[#0A84FF]/20 p-4 text-[12.5px] text-text-secondary flex flex-col gap-1.5">
         <span className="font-semibold text-on-surface">How this works</span>
         <span>
-          The list is stored in Firestore at <code className="font-mono">adminSettings/allowlist</code>{' '}
-          and enforced by security rules — not just hidden in the UI.
+          The single admin email lives in Firestore at{' '}
+          <code className="font-mono">adminSettings/access</code> and is enforced by security rules
+          on every read and write — not just hidden in the UI.
         </span>
         <span>
-          A newly added admin must <strong className="text-on-surface">sign out and sign back in</strong>{' '}
-          before the admin space opens for them.
+          An invited account becomes admin only by signing in with the exact invited Google
+          address. Once accepted, the previous admin is locked out instantly.
+        </span>
+        <span>
+          Staff sign-in still works only for the staff the admin assigned to a batch, and only
+          while that admin is active.
         </span>
         <span>
           Signed in as <span className="font-mono">{firebaseUser?.email ?? '—'}</span>.

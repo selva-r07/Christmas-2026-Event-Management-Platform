@@ -353,23 +353,17 @@ export function createApp(): express.Express {
           return;
         }
       } else {
-        // Non-student caller must be a portal admin: the batch owner, or any
-        // allowlisted admin (root + companion admins share all admin powers).
-        const [batchRes, allowlistRes] = await Promise.all([
-          fetchFirestoreDocWithToken(`batches/${batchId}`, user.idToken),
-          fetchFirestoreDocWithToken('adminSettings/allowlist', user.idToken),
-        ]);
-        const ownerUid = batchRes.doc?.fields?.ownerAdminUid?.stringValue || '';
-        const ownerEmail = (batchRes.doc?.fields?.ownerAdminEmail?.stringValue || '').toLowerCase();
-        const allowlisted = (
-          allowlistRes.doc?.fields?.emails?.arrayValue?.values || []
-        ).some((entry) => (entry.stringValue || '').trim().toLowerCase() === user.email);
-        if (
-          batchRes.status !== 200 ||
-          (ownerUid !== user.uid && ownerEmail !== user.email && !allowlisted)
-        ) {
+        // Non-student caller must be the single current portal admin
+        // (adminSettings/access.adminEmail, or the bootstrap admin before that
+        // document exists) - mirrors currentAdminEmail() in firestore.rules.
+        const accessRes = await fetchFirestoreDocWithToken('adminSettings/access', user.idToken);
+        const currentAdminEmail =
+          accessRes.status === 200 && accessRes.doc?.fields?.adminEmail?.stringValue
+            ? accessRes.doc.fields.adminEmail.stringValue.trim().toLowerCase()
+            : 'sylvesterjones557@gmail.com';
+        if (user.email !== currentAdminEmail) {
           res.status(403).json({
-            error: 'Only the matching active student or Batch Admin can upload submission files.',
+            error: 'Only the matching active student or the portal Admin can upload submission files.',
           });
           return;
         }

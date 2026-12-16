@@ -49,7 +49,7 @@ Client-side role checks (`isAdminAccount`, `isRootAdminAccount`) are cosmetic on
 | 12 | Email/password sign-up as root admin address | **400 `EMAIL_EXISTS`** (see F11) |
 | 13 | Unauth Firestore `batches` list | **403 PERMISSION_DENIED** |
 | 14 | Unauth `batches/{id}/students/{id}` | **403** |
-| 15 | Unauth `adminSettings/allowlist` | **403** |
+| 15 | Unauth `adminSettings/access` | **403** |
 | 16 | Unauth `linkTokens/{token}` | **404** (rule is public — token is the secret, 28 chars / 168 bits) |
 | 17 | Unauth `portalConfig/public` | **200** — intended public metadata only |
 | 18 | Static probes `/.env`, `/firestore.rules`, `/server.ts`, `/package.json`, `/api/index.ts` | **404 / SPA HTML** — no source or secret leak |
@@ -68,11 +68,11 @@ Severity: **H** = exploit path to harm, **M** = meaningful risk / cost, **L** = 
 |---|---|---|---|
 | F1 | **H** | Student-controlled `uploadedFiles[].downloadUrl` was followed by the staff "Download" button for any `https://` value → a student could redirect every staff click to a phishing/malware domain. Rules only check `uploadedFiles[0] is map`. | **FIXED** — host allowlist in `storageClient.ts` (`firebasestorage.*`, `storage.googleapis.com`, `*.supabase.co`) |
 | F2 | **M** | `auditLogs` `create` had **no `isAdmin()` check** — any verified Google account could forge audit entries (log integrity). | **FIXED** — `isAdmin()` added; rules deployed |
-| F3 | **L** | Companion admins could not upload documents: `/api/storage/upload` fell back to the old `ownerAdminUid/Email` test. | **FIXED** — now also accepts `adminSettings/allowlist` membership |
+| F3 | **L** | Non-bootstrap admins could not upload documents: `/api/storage/upload` fell back to the old `ownerAdminUid/Email` test. | **FIXED** — now also accepts `adminSettings/allowlist` membership |
 | F4 | **M** | No upload quota. A signed-in student can loop uploads; keys are `Date.now()_name` so objects are never overwritten → storage grows with every upload. | **ACCEPTED** — every file upload is hard-capped at **3 MB** (API multer limit + client clamp + review-builder clamp; env can only lower it). No cumulative quota by product decision. Residual risk: many small uploads, bounded only by the 3 MB × uploads ceiling — revisit with a per-student bucket counter if storage cost matters |
 | F5 | **M** | `GET /api/storage/health?verify=1` is unauthenticated and issues a real `ListObjectsV2` to S3 on every call. | **OPEN** — require auth or cache the result |
 | F6 | **M** | No CSP / no framing protection on the SPA (admin console could be clickjacked). | **PARTIAL** — `X-Frame-Options: SAMEORIGIN` added in `vercel.json`; full CSP still open |
-| F7 | **M** | `adminSettings/allowlist` is readable by **any** verified Google user → discloses companion-admin emails (phishing target list). | **OPEN** — needed by the client before the role is known; restrict to an email domain or move behind a callable function |
+| F7 | **M** | `adminSettings/access` is readable by **any** verified Google user → discloses companion-admin emails (phishing target list). | **OPEN** — needed by the client before the role is known; restrict to an email domain or move behind a callable function |
 | F8 | **M** | `xlsx@0.18.5` — prototype pollution + ReDoS, **no npm fix available**. Reached through admin CSV/XLSX import. | **OPEN** — use SheetJS ≥ 0.20.2 from `cdn.sheetjs.com`, or accept CSV only |
 | F9 | **L-M** | Marks are not validated server-side: rules bound `totalMarks` 0–1000 but never tie it to `criterionScores` / `maxMarks`. A staff account could POST `totalMarks: 1000`. | **OPEN** — add `totalMarks <= maxMarks` and `maxMarks == review.totalMaxMarks` in rules |
 | F10 | **L** | A student may put any `storagePath` in `uploadedFiles` (e.g. another student's path) → staff dossier shows a foreign file reference. Download itself still re-checks read access, so no cross-student disclosure. | **OPEN** — rules: every entry's `storagePath` must start with `batches/{batchId}/reviews/{reviewId}/{studentId}/` |
@@ -84,10 +84,10 @@ Severity: **H** = exploit path to harm, **M** = meaningful risk / cost, **L** = 
 
 ## 4. What is correct (keep it that way)
 
-- `isAdmin()` = verified Google identity + root email **or** allowlist membership. `/admins/{uid}` is audit-only.
-- `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = false` in `src/data/defaults.ts`; a comment marks it as production-forbidden.
+- `isAdmin()` = verified Google identity equal to `adminSettings/access.adminEmail` (bootstrap fallback until that document exists). There is exactly one admin; `/admins/{uid}` is audit-only.
+- Admin transfer is single-seat: current admin stages an invite, invited Google account claims it on sign-in, previous admin is locked out. No test-mode backdoor exists.
 - ID tokens verified with Google JWKS, `issuer`, `audience`, `email_verified === true`; `sub`+`email` required.
-- Uploads: extension allowlist + **magic-byte** check (PDF `%PDF-`, OOXML `PK`, OLE2 `D0CF11E0`), 4 MB cap, `ContentType`/`ContentDisposition` forced from the extension map, filename sanitised to `[A-Za-z0-9._-]`.
+- Uploads: extension allowlist + **magic-byte** check (PDF `%PDF-`, OOXML `PK`, OLE2 `D0CF11E0`), 3 MB cap, `ContentType`/`ContentDisposition` forced from the extension map, filename sanitised to `[A-Za-z0-9._-]`.
 - Downloads are proxied with `attachment` + `nosniff`; signed URLs expire in 120 s and are never persisted.
 - Storage path regex anchors batch/review/student IDs to `[A-Za-z0-9_-]{1,80}` and rejects `..`.
 - Students can only touch their own student/submission docs (`email == userEmail()`), only while the registration/review window is open, and only the `affectedKeys` whitelist.

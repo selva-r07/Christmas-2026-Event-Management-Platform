@@ -6,16 +6,14 @@ import {
 } from '../types/portal';
 
 // 🔒 Root admin (hardcoded, immutable from the app).
-// Keep EXACTLY in sync with isRootAdminEmail() in firestore.rules.
+// Bootstrap admin email. Keep in sync with currentAdminEmail() in firestore.rules.
 export const PRIMARY_ADMIN_EMAIL = 'sylvesterjones557@gmail.com';
 
-// Root admins. Companion admins are NOT listed here — they live in
-// Firestore at adminSettings/allowlist and are managed from Admin Settings.
-export const PRODUCTION_ADMIN_EMAILS: readonly string[] = [PRIMARY_ADMIN_EMAIL];
+// There is exactly ONE admin at a time. adminSettings/access.adminEmail is the
+// authoritative admin identity in firestore.rules; PRIMARY_ADMIN_EMAIL is only
+// the bootstrap fallback used until that document exists and the email allowed
+// to create it.
 
-// Security: must stay false in production. When true, ANY verified Google
-// account that clicks "Admin Sign In" is granted admin access.
-export const ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE = false;
 export const DEFAULT_FACULTY_DESIGNATION = 'Assistant Professor';
 export const DEFAULT_DEPARTMENT_NAME = 'Department of Data Science';
 export const DEFAULT_INSTITUTION_NAME = 'Loyola College, Chennai';

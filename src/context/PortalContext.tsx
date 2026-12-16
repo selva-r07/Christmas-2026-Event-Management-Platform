@@ -30,12 +30,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
-  ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE,
   DEFAULT_FACULTY_DESIGNATION,
   DEFAULT_PORTAL_CONFIG,
   MAX_FACULTY_SLOTS,
   PRIMARY_ADMIN_EMAIL,
-  PRODUCTION_ADMIN_EMAILS,
   SAMPLE_STUDENT_ROSTER,
 } from '../data/defaults';
 import {
@@ -86,13 +84,14 @@ interface PortalContextValue {
   authReady: boolean;
   authRole: AuthRole;
   isAdminAccount: boolean;
-  /** Root admin email hardcoded in firestore.rules; only this account can edit the allowlist. */
-  rootAdminEmail: string;
-  isRootAdminAccount: boolean;
-  /** Companion admin emails stored in adminSettings/allowlist (Firestore-backed). */
-  companionAdminEmails: string[];
-  adminEmailsLoading: boolean;
-  saveCompanionAdminEmails: (emails: string[]) => Promise<void>;
+  /** The single current admin's email (adminSettings/access, mirrored in rules). */
+  adminEmail: string;
+  /** Email invited to become the next admin, or '' when no invite is pending. */
+  pendingAdminInviteEmail: string;
+  adminAccessLoading: boolean;
+  /** Invite a new Google account to become the single admin (single-seat transfer). */
+  sendAdminInvite: (email: string) => Promise<void>;
+  cancelAdminInvite: () => Promise<void>;
   matchedFaculty: FacultyProfile | null;
   activeWorkspaceRole: 'admin' | 'faculty' | null;
   setWorkspaceRoleOverride: (role: 'admin' | 'faculty' | null) => void;
@@ -276,9 +275,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdminAccount, setIsAdminAccount] = useState(false);
-  const [isRootAdminAccount, setIsRootAdminAccount] = useState(false);
-  const [companionAdminEmails, setCompanionAdminEmails] = useState<string[]>([]);
-  const [adminEmailsLoading, setAdminEmailsLoading] = useState(true);
+  const [adminEmail, setAdminEmail] = useState<string>(PRIMARY_ADMIN_EMAIL.toLowerCase());
+  const [pendingAdminInviteEmail, setPendingAdminInviteEmail] = useState('');
+  const [adminAccessLoading, setAdminAccessLoading] = useState(true);
   const [staffCandidateBatches, setStaffCandidateBatches] = useState<Batch[]>([]);
   const [roleChecked, setRoleChecked] = useState(false);
   const [workspaceRoleOverride, setWorkspaceRoleOverride] = useState<'admin' | 'faculty' | null>(
@@ -372,9 +371,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
       if (!user) {
         setIsAdminAccount(false);
-        setIsRootAdminAccount(false);
-        setCompanionAdminEmails([]);
-        setAdminEmailsLoading(false);
+        setAdminAccessLoading(false);
         setStaffCandidateBatches([]);
         setWorkspaceRoleOverride(null);
         setRoleChecked(true);
@@ -396,40 +393,72 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pendingIntentRef.current = null;
 
       try {
-        const isRootAdmin = PRODUCTION_ADMIN_EMAILS.some(
-          (e) => e.trim().toLowerCase() === email
-        );
-
-        // Read the Firestore-backed companion admin allowlist. This doc is
-        // readable by any signed-in verified user (it only contains emails) and
-        // writable only by the root admin (see firestore.rules).
-        let companions: string[] = [];
+        // There is exactly ONE admin at a time. adminSettings/access holds the
+        // current admin email plus any pending successor invitation; it is the
+        // same document firestore.rules checks for every admin permission.
+        const bootstrapAdminEmail = PRIMARY_ADMIN_EMAIL.trim().toLowerCase();
+        const accessRef = doc(db, 'adminSettings', 'access');
+        let currentAdminEmail = bootstrapAdminEmail;
+        let pendingInviteEmail = '';
         try {
-          const allowSnap = await getDoc(doc(db, 'adminSettings', 'allowlist'));
-          const raw = allowSnap.exists()
-            ? (allowSnap.data() as { emails?: unknown }).emails
-            : undefined;
-          if (Array.isArray(raw)) {
-            companions = raw
-              .filter((v): v is string => typeof v === 'string')
-              .map((v) => v.trim().toLowerCase())
-              .filter(Boolean);
+          const accessSnap = await getDoc(accessRef);
+          if (accessSnap.exists()) {
+            const data = accessSnap.data() as {
+              adminEmail?: unknown;
+              pendingInviteEmail?: unknown;
+            };
+            currentAdminEmail =
+              typeof data.adminEmail === 'string' && data.adminEmail.trim()
+                ? data.adminEmail.trim().toLowerCase()
+                : bootstrapAdminEmail;
+            pendingInviteEmail =
+              typeof data.pendingInviteEmail === 'string'
+                ? data.pendingInviteEmail.trim().toLowerCase()
+                : '';
+          } else if (email === bootstrapAdminEmail) {
+            // First sign-in of the bootstrap admin creates the single-seat
+            // access document (allowed by rules only for this exact identity).
+            await setDoc(accessRef, {
+              adminEmail: email,
+              pendingInviteEmail: '',
+              pendingInviteInvitedByEmail: '',
+              updatedByEmail: email,
+              updatedAt: serverTimestamp(),
+            });
           }
         } catch (err) {
-          console.warn('Unable to read admin allowlist:', err);
+          console.warn('Unable to read admin access document:', err);
         }
-        setCompanionAdminEmails(companions);
-        setIsRootAdminAccount(isRootAdmin);
-        setAdminEmailsLoading(false);
 
-        const isCompanionAdmin = companions.includes(email);
-        // Admin access is allowlist-only (root + companions) and is derived from
-        // the signed-in identity, not from which sign-in button was pressed.
-        // The /admins document is an audit record, NOT an authorization source.
-        const adminFlag =
-          isRootAdmin ||
-          isCompanionAdmin ||
-          (intent === 'admin' && ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE);
+        // Accept a pending admin invitation: the invited Google account becomes
+        // the only admin and the previous admin loses access immediately.
+        if (
+          pendingInviteEmail &&
+          pendingInviteEmail === email &&
+          email !== currentAdminEmail
+        ) {
+          try {
+            await updateDoc(accessRef, {
+              adminEmail: email,
+              pendingInviteEmail: '',
+              pendingInviteInvitedByEmail: '',
+              updatedByEmail: email,
+              updatedAt: serverTimestamp(),
+            });
+            currentAdminEmail = email;
+            pendingInviteEmail = '';
+          } catch (err) {
+            console.warn('Unable to accept admin invitation:', err);
+          }
+        }
+        setAdminEmail(currentAdminEmail);
+        setPendingAdminInviteEmail(pendingInviteEmail);
+        setAdminAccessLoading(false);
+
+        // Admin access is derived from the signed-in identity only: the account
+        // matching the single admin email. The /admins document is an audit
+        // record, never an authorization source.
+        const adminFlag = currentAdminEmail === email && !!email;
 
         if (adminFlag) {
           try {
@@ -457,8 +486,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             });
           }
 
-          // Activate every batch for this admin session. Root and companion admins
-          // are equivalent, so staff access follows any admin being online.
+          // Activate every batch for this admin session: staff sign-in is only
+          // permitted while the single admin is signed in and active.
           try {
             const myBatchesSnap = await getDocs(
               query(collection(db, 'batches'), limit(100))
@@ -520,11 +549,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        if (activeAdminBatches.length === 0 && intent === 'faculty') {
+        if (activeAdminBatches.length === 0) {
           setIsAdminAccount(false);
           setStaffCandidateBatches([]);
           setLoginError(
-            `Signed in as ${email}. No batch staff profile matches this email address.`
+            pendingInviteEmail && pendingInviteEmail === email
+              ? `Signed in as ${email}. A pending admin invitation is on this address, but the transfer could not be completed. Try again.`
+              : intent === 'admin'
+                ? `Signed in as ${email}. This account is not the portal admin. Only ${currentAdminEmail} can enter the admin space.`
+                : `Signed in as ${email}. No batch staff profile matches this email address, or your Batch Administrator is not active.`
           );
           return;
         }
@@ -553,63 +586,103 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [writeAuditLog]);
 
-  // Keep the companion admin list live for the Admin Settings page.
+  // Keep the single-admin access document live. If admin access is transferred
+  // to another Google account, the previous admin's open session is locked out
+  // immediately (firestore.rules already reject their writes at the same time).
   useEffect(() => {
     if (!firebaseUser) return;
+    const email = (firebaseUser.email ?? '').trim().toLowerCase();
     const unsub = onSnapshot(
-      doc(db, 'adminSettings', 'allowlist'),
+      doc(db, 'adminSettings', 'access'),
       (snap) => {
-        const raw = snap.exists()
-          ? (snap.data() as { emails?: unknown }).emails
-          : undefined;
-        if (Array.isArray(raw)) {
-          setCompanionAdminEmails(
-            raw
-              .filter((v): v is string => typeof v === 'string')
-              .map((v) => v.trim().toLowerCase())
-              .filter(Boolean)
+        const data = snap.exists()
+          ? (snap.data() as { adminEmail?: unknown; pendingInviteEmail?: unknown })
+          : null;
+        const currentAdminEmail =
+          data && typeof data.adminEmail === 'string' && data.adminEmail.trim()
+            ? data.adminEmail.trim().toLowerCase()
+            : PRIMARY_ADMIN_EMAIL.trim().toLowerCase();
+        const pendingInvite =
+          data && typeof data.pendingInviteEmail === 'string'
+            ? data.pendingInviteEmail.trim().toLowerCase()
+            : '';
+        setAdminEmail(currentAdminEmail);
+        setPendingAdminInviteEmail(pendingInvite);
+        setAdminAccessLoading(false);
+        if (isAdminAccount && email && email !== currentAdminEmail) {
+          setLoginError(
+            'Admin access has been transferred to another Google account. This session is no longer an admin.'
           );
-        } else {
-          setCompanionAdminEmails([]);
+          setIsAdminAccount(false);
+          void signOut(auth);
         }
-        setAdminEmailsLoading(false);
       },
       (error) => {
-        console.warn('Admin allowlist subscription issue:', error);
-        setAdminEmailsLoading(false);
+        console.warn('Admin access subscription issue:', error);
+        setAdminAccessLoading(false);
       }
     );
     return unsub;
-  }, [firebaseUser]);
+  }, [firebaseUser, isAdminAccount]);
 
-  const saveCompanionAdminEmails: PortalContextValue['saveCompanionAdminEmails'] =
-    useCallback(
-      async (emails) => {
-        const clean = Array.from(
-          new Set(
-            emails
-              .map((e) => e.trim().toLowerCase())
-              .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))
-          )
-        ).slice(0, 20);
-        try {
-          await setDoc(
-            doc(db, 'adminSettings', 'allowlist'),
-            {
-              emails: clean,
-              updatedByEmail: auth.currentUser?.email?.trim().toLowerCase() || '',
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-          setCompanionAdminEmails(clean);
-          showToast('Companion admins updated', 'success');
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/allowlist');
+  const sendAdminInvite: PortalContextValue['sendAdminInvite'] = useCallback(
+    async (rawEmail) => {
+      const email = rawEmail.trim().toLowerCase();
+      const actorEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        throw new Error('Enter a valid Google email address.');
+      }
+      if (email === adminEmail) {
+        throw new Error('That email is already the current admin.');
+      }
+      const accessRef = doc(db, 'adminSettings', 'access');
+      try {
+        const snap = await getDoc(accessRef);
+        if (!snap.exists()) {
+          await setDoc(accessRef, {
+            adminEmail,
+            pendingInviteEmail: '',
+            pendingInviteInvitedByEmail: '',
+            updatedByEmail: actorEmail,
+            updatedAt: serverTimestamp(),
+          });
         }
-      },
-      [showToast]
-    );
+        await updateDoc(accessRef, {
+          pendingInviteEmail: email,
+          pendingInviteInvitedByEmail: actorEmail,
+          updatedByEmail: actorEmail,
+          updatedAt: serverTimestamp(),
+        });
+        setPendingAdminInviteEmail(email);
+        await writeAuditLog(
+          'manage_admin',
+          '',
+          'Invited a new portal admin (single-seat transfer)',
+          `${email} (invited by ${actorEmail})`
+        );
+        showToast(`Admin invitation sent to ${email}`, 'success');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/access');
+      }
+    },
+    [adminEmail, showToast, writeAuditLog]
+  );
+
+  const cancelAdminInvite: PortalContextValue['cancelAdminInvite'] = useCallback(async () => {
+    const actorEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
+    try {
+      await updateDoc(doc(db, 'adminSettings', 'access'), {
+        pendingInviteEmail: '',
+        pendingInviteInvitedByEmail: '',
+        updatedByEmail: actorEmail,
+        updatedAt: serverTimestamp(),
+      });
+      setPendingAdminInviteEmail('');
+      showToast('Admin invitation cancelled', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'adminSettings/access');
+    }
+  }, [showToast]);
 
   const authRole: AuthRole = useMemo(() => {
     if (!firebaseUser) return 'public';
@@ -1741,11 +1814,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     authReady,
     authRole,
     isAdminAccount,
-    rootAdminEmail: PRIMARY_ADMIN_EMAIL,
-    isRootAdminAccount,
-    companionAdminEmails,
-    adminEmailsLoading,
-    saveCompanionAdminEmails,
+    adminEmail,
+    pendingAdminInviteEmail,
+    adminAccessLoading,
+    sendAdminInvite,
+    cancelAdminInvite,
     matchedFaculty,
     activeWorkspaceRole,
     setWorkspaceRoleOverride,

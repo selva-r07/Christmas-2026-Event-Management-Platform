@@ -42,28 +42,29 @@ service cloud.firestore {
         && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
     }
 
-    // 🔒 Root admin. Fixed here — mirror of PRIMARY_ADMIN_EMAIL in src/data/defaults.ts.
-    // Only this account may edit the runtime companion-admin allowlist.
-    function isRootAdminEmail() {
-      return userEmail() in ['sylvesterjones557@gmail.com'];
+    // Single-admin model: there is exactly ONE portal admin at a time.
+    // adminSettings/access.adminEmail is authoritative. Until that document
+    // exists, the bootstrap admin below is the admin and the only identity
+    // allowed to create the document. Keep in sync with PRIMARY_ADMIN_EMAIL
+    // in src/data/defaults.ts.
+    function bootstrapAdminEmail() {
+      return 'sylvesterjones557@gmail.com';
     }
 
-    // Companion admins live in adminSettings/allowlist (managed from Admin Settings
-    // in the app). They get exactly the same powers as the root admin.
-    function isCompanionAdminEmail() {
-      return exists(/databases/$(database)/documents/adminSettings/allowlist)
-        && userEmail() in get(/databases/$(database)/documents/adminSettings/allowlist).data.get('emails', []);
+    function currentAdminEmail() {
+      return exists(/databases/$(database)/documents/adminSettings/access)
+        ? get(/databases/$(database)/documents/adminSettings/access).data.get('adminEmail', bootstrapAdminEmail())
+        : bootstrapAdminEmail();
     }
 
-    // Authorization is allowlist-only (root + companions). The /admins/{uid}
-    // document is an audit record, never a privilege grant.
+    // Authorization is identity-based against the single admin email. The
+    // /admins/{uid} document is an audit record, never a privilege grant.
     function isAdmin() {
-      return isVerifiedGoogleUser() && (isRootAdminEmail() || isCompanionAdminEmail());
+      return isVerifiedGoogleUser() && userEmail() == currentAdminEmail();
     }
 
-    // Any admin (root or companion) has owner-level control over every batch.
-    // Companion admins are resolved from adminSettings/allowlist, so ownership
-    // of individual batches is irrelevant to admin authorization.
+    // The single admin has owner-level control over every batch; ownership
+    // recorded on older batches is irrelevant to admin authorization.
     function isBatchAdmin(batchId) {
       return isAdmin()
         && exists(/databases/$(database)/documents/batches/$(batchId));
@@ -322,7 +323,7 @@ service cloud.firestore {
         && data.batchId is string && data.batchId.size() <= 80
         && data.action in [
           'manage_batch', 'manage_student', 'import_students', 'manage_review',
-          'toggle_link', 'manage_faculty', 'save_evaluation_draft', 'submit_evaluation',
+          'toggle_link', 'manage_faculty', 'manage_admin', 'save_evaluation_draft', 'submit_evaluation',
           'reopen_evaluation', 'export_report', 'sign_in', 'sign_out'
         ]
         && isValidEmail(data.actorEmail)
@@ -331,28 +332,66 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAdminAccess(data) {
+      return data.keys().hasAll(['adminEmail', 'pendingInviteEmail', 'pendingInviteInvitedByEmail', 'updatedByEmail', 'updatedAt'])
+        && data.keys().hasOnly(['adminEmail', 'pendingInviteEmail', 'pendingInviteInvitedByEmail', 'updatedByEmail', 'updatedAt'])
+        && isValidEmail(data.adminEmail)
+        && data.adminEmail == data.adminEmail.lower()
+        && data.pendingInviteEmail is string
+        && data.pendingInviteEmail.size() <= 200
+        && (data.pendingInviteEmail == ''
+          || (isValidEmail(data.pendingInviteEmail) && data.pendingInviteEmail == data.pendingInviteEmail.lower()))
+        && data.pendingInviteInvitedByEmail is string
+        && data.pendingInviteInvitedByEmail.size() <= 200
+        && data.updatedByEmail is string
+        && data.updatedByEmail.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
     // Connection probe
     match /test/{docId} {
       allow get: if docId == 'connection';
       allow list, write: if false;
     }
 
-    // Runtime admin allowlist (companion admins). Readable by any verified user so
-    // the app can resolve the admin role; writable only by the root admin.
+    // Single-seat admin access. adminEmail is the ONLY admin. The current admin
+    // can stage/revoke a successor invitation (pendingInviteEmail) but cannot
+    // change adminEmail directly; the invited Google account claims the seat by
+    // signing in, which atomically swaps adminEmail to itself and clears the
+    // invitation. Nobody else can become admin or edit this document.
     match /adminSettings/{docId} {
-      allow get: if isValidId(docId) && docId == 'allowlist' && isVerifiedGoogleUser();
+      allow get: if isValidId(docId) && docId == 'access' && isVerifiedGoogleUser();
       allow list: if false;
-      allow create, update: if isValidId(docId)
-        && docId == 'allowlist'
+      allow create: if isValidId(docId)
+        && docId == 'access'
         && isVerifiedGoogleUser()
-        && isRootAdminEmail()
-        && incoming().emails is list
-        && incoming().emails.size() <= 20
+        && isValidAdminAccess(incoming())
+        && incoming().adminEmail == userEmail()
+        && userEmail() == bootstrapAdminEmail()
+        && incoming().pendingInviteEmail == ''
+        && incoming().pendingInviteInvitedByEmail == ''
+        && incoming().updatedByEmail == userEmail()
         && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && docId == 'access'
+        && isVerifiedGoogleUser()
+        && isValidAdminAccess(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().updatedByEmail == userEmail()
+        && (
+          (isAdmin()
+            && incoming().adminEmail == existing().adminEmail
+            && (incoming().pendingInviteEmail == ''
+              || incoming().pendingInviteInvitedByEmail == userEmail()))
+          || (existing().pendingInviteEmail == userEmail()
+            && incoming().adminEmail == userEmail()
+            && incoming().pendingInviteEmail == ''
+            && incoming().pendingInviteInvitedByEmail == '')
+        );
       allow delete: if false;
     }
 
-    // Admin audit records — only allowlisted admins may read or create them.
+    // Admin audit records - only the current admin may read or create them.
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isAdmin();
       allow list: if isAdmin();

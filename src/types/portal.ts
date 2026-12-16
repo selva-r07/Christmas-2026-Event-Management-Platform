@@ -228,6 +228,7 @@ export type AuditActionType =
   | 'manage_review'
   | 'toggle_link'
   | 'manage_faculty'
+  | 'manage_admin'
   | 'save_evaluation_draft'
   | 'submit_evaluation'
   | 'reopen_evaluation'

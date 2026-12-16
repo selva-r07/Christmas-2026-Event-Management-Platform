@@ -56,26 +56,28 @@ Client configuration in `firebase-applet-config.json` points to:
 
 ---
 
-## 3. Admin Access (Root + Companion Admins)
+## 3. Admin Access (Single Admin + Invitation Transfer)
 
-Admin access is allowlist-only. `ADMIN_TEST_MODE_ALLOW_ANY_GOOGLE` is `false`, and `/admins/{uid}` is an audit record — it no longer grants privileges.
+There is **exactly ONE admin at a time**. Admin access is identity-based: the signed-in Google account must equal `adminSettings/access.adminEmail` (enforced in `firestore.rules` → `currentAdminEmail()` / `isAdmin()`). `/admins/{uid}` is an audit record only — it never grants privileges.
 
-**Two tiers:**
-
-| Tier | Where it lives | Who can change it |
+| Item | Where it lives | Who can change it |
 |---|---|---|
-| **Root admin** | `src/data/defaults.ts` → `PRIMARY_ADMIN_EMAIL` and `firestore.rules` → `isRootAdminEmail()` (must be identical) | Code change + rules publish |
-| **Companion admins** | Firestore `adminSettings/allowlist` → `emails: string[]` | Root admin, from Admin → Admin Settings in the app |
+| **Current admin** | Firestore `adminSettings/access` → `adminEmail` (mirrored in `firestore.rules` → `currentAdminEmail()`) | Changed only by accepting an admin invitation |
+| **Pending invitation** | Firestore `adminSettings/access` → `pendingInviteEmail` | Current admin, from Admin → Admin Settings in the app |
+| **Bootstrap admin** | `src/data/defaults.ts` → `PRIMARY_ADMIN_EMAIL` and `firestore.rules` → `bootstrapAdminEmail()` (must be identical). Used only until `adminSettings/access` exists. | Code change + rules publish |
 
-Companion admins get exactly the same powers as the root admin (all batches, all staff, results, audit trail) except editing the companion list itself.
+**To hand the admin seat to another person:**
+1. Sign in as the current admin.
+2. Admin → Admin Settings → enter the next admin's valid Google email → **Send Admin Invite**.
+3. That person signs in with that exact Google account (Admin login). The app accepts the invitation, sets `adminSettings/access.adminEmail` to them, and the previous admin is locked out immediately (open sessions are signed out; rules reject writes at once).
+4. Any other Google account trying to sign in through the admin login is rejected.
 
-To add a companion admin:
-1. Sign in as the root admin (`sylvesterjones557@gmail.com`).
-2. Admin Settings → type the Google email → Add → Save Admin List.
-3. That person signs out and signs back in (role is resolved at sign-in).
+The current admin can cancel a pending invitation from Admin Settings before it is accepted.
 
-To change the root admin (rare):
-1. Update `PRIMARY_ADMIN_EMAIL` in `src/data/defaults.ts` and `isRootAdminEmail()` in `firestore.rules`.
+**Staff sign-in** is separate from admin: staff can only sign in while the admin is active (`batches.adminSessionActive === true`, set on admin sign-in and cleared on admin sign-out or the "Pause Staff Login" toggle) and only for the staff profiles the admin assigned to that batch (`staffEmails`).
+
+To change the bootstrap admin (rare):
+1. Update `PRIMARY_ADMIN_EMAIL` in `src/data/defaults.ts` and `bootstrapAdminEmail()` in `firestore.rules`.
 2. `npm run build` and push, then publish the rules: `npx firebase deploy --only firestore:rules --project loyola-pemp`
 
-Any `/admins/{uid}` documents created during testing are now inert (they grant nothing). They can be deleted from the Firebase Console for cleanliness.
+Any `/admins/{uid}` documents created during testing are inert (they grant nothing).
