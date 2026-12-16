@@ -24,6 +24,7 @@ import {
   DEFAULT_MARKING_SCHEME,
   DEFAULT_PROJECT_DETAIL_FIELDS,
   DEFAULT_REVIEW_0_FIELDS,
+  MAX_UPLOAD_MB,
 } from '../data/defaults';
 import {
   AllowedUploadFormat,
@@ -53,7 +54,7 @@ const QUICK_ADD_PRESETS: Array<{ type: FormFieldType; buttonLabel: string; defau
   { type: 'date', buttonLabel: 'Date', defaultLabel: 'Milestone Target Date', helperText: 'Select date.' },
   { type: 'select', buttonLabel: 'Dropdown', defaultLabel: 'Category Selection', helperText: 'Choose one option.' },
   { type: 'url', buttonLabel: 'URL Link', defaultLabel: 'GitHub / Demo Link', helperText: 'Paste valid HTTPS URL.' },
-  { type: 'file', buttonLabel: 'File Upload', defaultLabel: 'Presentation / Report Upload (PPT/PDF/DOC)', helperText: 'Upload PPT, PPTX, PDF, DOC, or DOCX (max 25 MB).' },
+  { type: 'file', buttonLabel: 'File Upload', defaultLabel: 'Presentation / Report Upload (PPT/PDF/DOC)', helperText: `Upload PPT, PPTX, PDF, DOC, or DOCX (max ${MAX_UPLOAD_MB} MB).` },
   { type: 'heading', buttonLabel: 'Heading', defaultLabel: 'Section Heading', helperText: 'Section guidance for students.' },
 ];
 
@@ -195,10 +196,10 @@ export function ReviewsBuilderView() {
                 id: `fld_${createRandomToken(6).toLowerCase()}`,
                 type: 'file',
                 label: 'Review Presentation / Report Upload',
-                helperText: 'Upload PPT, PPTX, PDF, DOC, or DOCX (max 25 MB).',
+                helperText: `Upload PPT, PPTX, PDF, DOC, or DOCX (max ${MAX_UPLOAD_MB} MB).`,
                 required: true,
                 acceptedFormats: ['pdf', 'ppt', 'pptx', 'doc', 'docx'],
-                maxFileSizeMb: 25,
+                maxFileSizeMb: MAX_UPLOAD_MB,
               },
             ],
         carryForwardFields: [],
@@ -275,7 +276,7 @@ export function ReviewsBuilderView() {
     setFieldFormats(
       f.acceptedFormats?.length ? [...f.acceptedFormats] : [...ALLOWED_UPLOAD_FORMATS]
     );
-    setFieldMaxMb(f.maxFileSizeMb || 25);
+    setFieldMaxMb(f.maxFileSizeMb || MAX_UPLOAD_MB);
     setFieldModalOpen(true);
   };
 
@@ -313,7 +314,10 @@ export function ReviewsBuilderView() {
         ? {
             acceptedFormats:
               fieldFormats.length > 0 ? fieldFormats : [...ALLOWED_UPLOAD_FORMATS],
-            maxFileSizeMb: Math.max(1, Math.min(25, Number(fieldMaxMb) || 25)),
+            maxFileSizeMb: Math.max(
+              1,
+              Math.min(MAX_UPLOAD_MB, Number(fieldMaxMb) || MAX_UPLOAD_MB)
+            ),
           }
         : {}),
     };
@@ -381,7 +385,7 @@ export function ReviewsBuilderView() {
       ...(preset.type === 'file'
         ? {
             acceptedFormats: [...ALLOWED_UPLOAD_FORMATS],
-            maxFileSizeMb: 25,
+            maxFileSizeMb: MAX_UPLOAD_MB,
           }
         : {}),
     };
@@ -802,7 +806,8 @@ export function ReviewsBuilderView() {
                               <>
                                 <span className="text-white/20">·</span>
                                 <span className="font-mono text-text-secondary uppercase">
-                                  {field.acceptedFormats.join('/')} ({field.maxFileSizeMb || 25}MB)
+                                  {field.acceptedFormats.join('/')} (
+                                  {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)}MB)
                                 </span>
                               </>
                             )}
@@ -1073,7 +1078,7 @@ export function ReviewsBuilderView() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[12.5px] font-medium text-on-surface">
-                  Max File Size (MB, up to 25 MB)
+                  Max File Size (MB, up to {MAX_UPLOAD_MB} MB)
                 </label>
                 <input
                   type="number"
@@ -1242,7 +1247,7 @@ export function ReviewsBuilderView() {
                         Student uploads {(field.acceptedFormats ?? ALLOWED_UPLOAD_FORMATS).join(', ').toUpperCase()}
                       </span>
                       <span className="text-[11px] text-text-secondary">
-                        Max {field.maxFileSizeMb || 25} MB
+                        Max {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)} MB
                       </span>
                     </div>
                   </div>

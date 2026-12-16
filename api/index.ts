@@ -8,6 +8,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -78,6 +79,78 @@ const SAFE_MIME_BY_EXT: Record<string, string> = {
 // deployment sets MAX_UPLOAD_MB=4. Local development keeps the full 25 MB.
 const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB) || 25);
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+// Hard storage quota per student: every document across every review of the
+// batch, combined. An upload that would exceed it is rejected - so a single
+// student can never occupy more than this in the bucket.
+const STUDENT_QUOTA_MB = Math.max(1, Number(process.env.STUDENT_QUOTA_MB) || 4);
+const STUDENT_QUOTA_BYTES = STUDENT_QUOTA_MB * 1024 * 1024;
+const MAX_QUOTA_PAGES = 25;
+
+/** Object keys are batches/{batchId}/reviews/{reviewId}/{studentId}/{file}. */
+function keySegment(key: string, index: number): string {
+  return key.split('/')[index] ?? '';
+}
+
+/**
+ * Sums the bytes a student already occupies in this batch. Stops as soon as the
+ * running total proves the new upload cannot fit, so the common rejection is
+ * cheap. Keys that would be replaced by this upload (`fieldId__` prefix) are
+ * excluded because they are deleted right after a successful put.
+ */
+async function studentUsageBytes(
+  client: S3Client,
+  bucket: string,
+  batchId: string,
+  studentId: string,
+  incomingBytes: number,
+  replacingFieldId: string,
+  replacingFileName: string
+): Promise<{ usedBytes: number; replacedKeys: string[]; exceeded: boolean }> {
+  const prefix = `batches/${batchId}/reviews/`;
+  const replacePrefix = replacingFieldId ? `${replacingFieldId}__` : '';
+  const legacySuffix = replacingFileName ? `_${replacingFileName}` : '';
+  let usedBytes = 0;
+  let token: string | undefined;
+  let pages = 0;
+  const replacedKeys: string[] = [];
+
+  do {
+    const page = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        MaxKeys: 1000,
+        ContinuationToken: token,
+      })
+    );
+
+    for (const item of page.Contents ?? []) {
+      const key = item.Key ?? '';
+      if (!key) continue;
+      if (keySegment(key, 0) !== 'batches' || keySegment(key, 1) !== batchId) continue;
+      if (keySegment(key, 4) !== studentId) continue;
+      const name = keySegment(key, 5);
+      // Same form field (new key layout) or the same file name (legacy keys).
+      const isReplaced =
+        (replacePrefix !== '' && name.startsWith(replacePrefix)) ||
+        (legacySuffix !== '' && name.endsWith(legacySuffix));
+      if (isReplaced) {
+        replacedKeys.push(key);
+        continue;
+      }
+      usedBytes += Number(item.Size) || 0;
+      if (usedBytes + incomingBytes > STUDENT_QUOTA_BYTES) {
+        return { usedBytes, replacedKeys, exceeded: true };
+      }
+    }
+
+    pages += 1;
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token && pages < MAX_QUOTA_PAGES);
+
+  return { usedBytes, replacedKeys, exceeded: false };
+}
 
 function matchesExpectedSignature(ext: string, buffer: Buffer): boolean {
   if (buffer.length < 4) return false;
@@ -214,6 +287,10 @@ async function fetchFirestoreDocWithToken(
 function extractExtension(filename: string): string {
   const parts = filename.trim().toLowerCase().split('.');
   return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+
+function formatMegabytes(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1);
 }
 
 const upload = multer({
@@ -372,8 +449,37 @@ export function createApp(): express.Express {
         .replace(/^\.+/, '')
         .slice(0, 120);
       const safeFileName = sanitized || `submission.${ext}`;
-      const storagePath = `batches/${batchId}/reviews/${reviewId}/${studentId}/${Date.now()}_${safeFileName}`;
+      const rawFieldId = String(req.body?.fieldId || '').trim();
+      const fieldId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(rawFieldId) ? rawFieldId : '';
       const safeContentType = SAFE_MIME_BY_EXT[ext] || 'application/octet-stream';
+
+      // Per-student storage quota (all reviews combined). A re-upload of the same
+      // form field replaces its previous object, so the old bytes are excluded
+      // from the check and deleted after the new object is stored.
+      const usage = await studentUsageBytes(
+        s3.client,
+        s3.bucket,
+        batchId,
+        studentId,
+        file.size,
+        fieldId,
+        safeFileName
+      );
+      if (usage.exceeded) {
+        res.status(413).json({
+          error:
+            `Storage limit reached: each student may store at most ${STUDENT_QUOTA_MB} MB of ` +
+            `documents across all reviews (${formatMegabytes(usage.usedBytes)} MB already used, ` +
+            `this file is ${formatMegabytes(file.size)} MB). Replace or remove an earlier document, ` +
+            `or upload a smaller file.`,
+          quota: { usedBytes: usage.usedBytes, limitBytes: STUDENT_QUOTA_BYTES },
+        });
+        return;
+      }
+
+      const storagePath = `batches/${batchId}/reviews/${reviewId}/${studentId}/${
+        fieldId ? `${fieldId}__` : ''
+      }${Date.now()}_${safeFileName}`;
 
       await s3.client.send(
         new PutObjectCommand({
@@ -385,9 +491,24 @@ export function createApp(): express.Express {
         })
       );
 
+      // Free the bytes of the document this upload replaces.
+      if (usage.replacedKeys.length > 0) {
+        await Promise.allSettled(
+          usage.replacedKeys
+            .filter((key) => key !== storagePath)
+            .map((key) =>
+              s3.client.send(new DeleteObjectCommand({ Bucket: s3.bucket, Key: key }))
+            )
+        );
+      }
+
       res.json({
         storagePath,
         downloadUrl: `/api/storage/download?path=${encodeURIComponent(storagePath)}`,
+        quota: {
+          usedBytes: usage.usedBytes + file.size,
+          limitBytes: STUDENT_QUOTA_BYTES,
+        },
       });
     } catch {
       res.status(500).json({ error: 'Document upload failed.' });

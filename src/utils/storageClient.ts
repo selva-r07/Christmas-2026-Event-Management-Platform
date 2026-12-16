@@ -6,8 +6,14 @@ export async function uploadReviewDocumentToServer(params: {
   batchId: string;
   reviewId: string;
   studentId: string;
+  /** Form field being filled - lets the API replace the previous object. */
+  fieldId?: string;
   onProgress?: (percent: number) => void;
-}): Promise<{ storagePath: string; downloadUrl: string }> {
+}): Promise<{
+  storagePath: string;
+  downloadUrl: string;
+  quota?: { usedBytes: number; limitBytes: number };
+}> {
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Sign in with Google before uploading a document.');
@@ -18,6 +24,7 @@ export async function uploadReviewDocumentToServer(params: {
   formData.append('batchId', params.batchId);
   formData.append('reviewId', params.reviewId);
   formData.append('studentId', params.studentId);
+  if (params.fieldId) formData.append('fieldId', params.fieldId);
   formData.append('file', params.file);
 
   return await new Promise((resolve, reject) => {
@@ -37,12 +44,14 @@ export async function uploadReviewDocumentToServer(params: {
         const parsed = JSON.parse(xhr.responseText || '{}') as {
           storagePath?: string;
           downloadUrl?: string;
+          quota?: { usedBytes: number; limitBytes: number };
           error?: string;
         };
         if (xhr.status >= 200 && xhr.status < 300 && parsed.storagePath && parsed.downloadUrl) {
           resolve({
             storagePath: parsed.storagePath,
             downloadUrl: parsed.downloadUrl,
+            quota: parsed.quota,
           });
         } else {
           reject(new Error(parsed.error || `Upload failed (HTTP ${xhr.status}).`));

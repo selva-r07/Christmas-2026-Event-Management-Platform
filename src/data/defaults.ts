@@ -32,6 +32,18 @@ export const ALLOWED_UPLOAD_FORMATS: readonly AllowedUploadFormat[] = [
 export const UPLOAD_FORMAT_ACCEPT_STRING =
   '.pdf,.ppt,.pptx,.doc,.docx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+// Per-file limit. Mirrors the server's MAX_UPLOAD_MB. Vercel caps request bodies
+// at ~4.5 MB, so the hosted deployment sets VITE_MAX_UPLOAD_MB=4.
+export const MAX_UPLOAD_MB = Math.max(1, Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25);
+
+// Hard storage quota per student - every document, every review, combined.
+// The API rejects any upload that would push the student over this total, so a
+// student can never occupy more than this in the bucket.
+export const STUDENT_QUOTA_MB = Math.max(
+  1,
+  Number(import.meta.env.VITE_STUDENT_QUOTA_MB) || 4
+);
+
 export const DEFAULT_PORTAL_CONFIG: PortalPublicConfig = {
   portalTitle: 'Project Evaluation Management Portal',
   departmentName: DEFAULT_DEPARTMENT_NAME,
@@ -117,10 +129,10 @@ export const DEFAULT_REVIEW_0_FIELDS: FormFieldDef[] = [
     id: 'fld_synopsis_file',
     type: 'file',
     label: 'Synopsis / Presentation Upload',
-    helperText: 'Upload PPT, PPTX, PDF, DOC, or DOCX (max 25 MB).',
+    helperText: `Upload PPT, PPTX, PDF, DOC, or DOCX (max ${MAX_UPLOAD_MB} MB).`,
     required: true,
     acceptedFormats: ['pdf', 'ppt', 'pptx', 'doc', 'docx'],
-    maxFileSizeMb: Number(import.meta.env.VITE_MAX_UPLOAD_MB) || 25,
+    maxFileSizeMb: MAX_UPLOAD_MB,
   },
 ];
 
