@@ -266,16 +266,16 @@ export function LandingPageView() {
                 Cohort reviews, temporary QR student intake, and multi-faculty grading in one structured workspace.
               </p>
               <span className="kw-mono text-[#71717A]">
-                Students enter only via active coordinator QR links
+                Students join via optional QR link or admin manual entry
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-wrap items-stretch md:items-center gap-2.5 sm:gap-3 w-full md:w-auto shrink-0 md:pl-6">
               <button
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle('faculty')}
-                className="min-h-[44px] px-6 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[13px] font-normal tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-none bg-[#6366F1] hover:bg-[#4F46E5] active:bg-[#4338CA] text-white text-[13px] font-normal tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
               >
                 Staff Google Sign In
               </button>
@@ -283,7 +283,7 @@ export function LandingPageView() {
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle('admin')}
-                className="min-h-[44px] px-6 rounded-none bg-transparent border border-white/15 hover:border-white/40 hover:bg-white/[0.04] text-white text-[13px] font-light tracking-[-0.01em] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                className="inline-flex items-center justify-center min-h-[44px] px-6 rounded-none bg-transparent border border-white/15 hover:border-white/40 hover:bg-white/[0.04] text-white text-[13px] font-light tracking-[-0.01em] transition-colors whitespace-nowrap w-full md:w-auto disabled:opacity-50"
               >
                 Admin Google Sign In
               </button>

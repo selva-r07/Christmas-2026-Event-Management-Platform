@@ -49,7 +49,7 @@ export function StudentsView() {
   const [projectTitle, setProjectTitle] = useState('');
   const [projectDomain, setProjectDomain] = useState('');
   const [guideName, setGuideName] = useState('');
-  const [registrationStatus, setRegistrationStatus] = useState<'Pending' | 'Registered'>('Pending');
+  const [registrationStatus, setRegistrationStatus] = useState<'Pending' | 'Registered'>('Registered');
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -89,7 +89,7 @@ export function StudentsView() {
     setProjectTitle('');
     setProjectDomain('');
     setGuideName('');
-    setRegistrationStatus('Pending');
+    setRegistrationStatus('Registered');
     setActive(true);
     setFormError(null);
     setModalOpen(true);
@@ -149,6 +149,7 @@ export function StudentsView() {
           projectTitle,
           projectDomain,
           guideName,
+          registrationStatus,
         });
       }
       setModalOpen(false);
@@ -201,7 +202,7 @@ export function StudentsView() {
             Students Roster ({students.length})
           </h1>
           <p className="text-[13.5px] text-text-secondary">
-            Admin-managed authorized student profiles. Names and registration numbers are locked for students during Google Auth QR intake.
+            Admin-managed student profiles. Add students manually (saved as Registered), import a roster, or let them self-register through the optional QR link.
           </p>
         </div>
 
@@ -271,7 +272,7 @@ export function StudentsView() {
             No Students in {activeBatch.name}
           </h2>
           <p className="text-[13.5px] text-text-secondary max-w-md">
-            Add students individually, import a CSV/Excel roster with columns for Reg. No., Name, and Email, or load sample Data Science records to test.
+            Add students individually (saved as Registered), import a CSV/Excel roster with columns for Reg. No., Name, and Email, or load sample Data Science records to test. QR self-registration is optional.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             <button
@@ -490,21 +491,21 @@ export function StudentsView() {
             </div>
           </div>
 
-          {editingStudent && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[13px] font-medium text-on-surface">Registration</label>
-                <select
-                  value={registrationStatus}
-                  onChange={(e) =>
-                    setRegistrationStatus(e.target.value as 'Pending' | 'Registered')
-                  }
-                  className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Registered">Registered</option>
-                </select>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-medium text-on-surface">Registration Status</label>
+              <select
+                value={registrationStatus}
+                onChange={(e) =>
+                  setRegistrationStatus(e.target.value as 'Pending' | 'Registered')
+                }
+                className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
+              >
+                <option value="Registered">Registered (manual entry / confirmed)</option>
+                <option value="Pending">Pending (awaiting QR self-registration)</option>
+              </select>
+            </div>
+            {editingStudent && (
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-medium text-on-surface">Roster Access</label>
                 <select
@@ -516,8 +517,8 @@ export function StudentsView() {
                   <option value="inactive">Disabled</option>
                 </select>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {formError && (
             <div className="rounded-[10px] bg-danger/10 border border-danger/30 p-3 text-[13px] text-danger">

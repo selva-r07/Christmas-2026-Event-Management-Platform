@@ -4,12 +4,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Download,
   FileText,
   Lock,
   Search,
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { formatScore } from '../utils/scoring';
+import { downloadStoredDocument } from '../utils/storageClient';
 
 export function FacultyDashboardView() {
   const {
@@ -23,6 +25,7 @@ export function FacultyDashboardView() {
     setSelectedReviewId,
     setSelectedStudentId,
     navigate,
+    showToast,
   } = usePortal();
 
   const [search, setSearch] = useState('');
@@ -111,6 +114,12 @@ export function FacultyDashboardView() {
     });
   }, [activeStudents, filterMode, myEvalsByStudent, search, submissionsByStudent]);
 
+  const handleDownload = (file: Parameters<typeof downloadStoredDocument>[0]) => {
+    void downloadStoredDocument(file).catch((err) =>
+      showToast(err instanceof Error ? err.message : 'Unable to download file', 'warning')
+    );
+  };
+
   if (!activeBatch) {
     return (
       <div className="apple-card rounded-[20px] p-8 text-center">
@@ -132,7 +141,7 @@ export function FacultyDashboardView() {
             {activeBatch.name} · Student Details &amp; Submissions
           </h1>
           <p className="text-[13.5px] text-text-secondary">
-            Inspect student profiles, submitted review documents, and enter evaluation marks when Evaluation is turned ON.
+            Inspect student profiles, download submitted documents, and enter evaluation marks when Evaluation is turned ON.
           </p>
         </div>
 
@@ -140,7 +149,7 @@ export function FacultyDashboardView() {
           <select
             value={selectedReview?.id || ''}
             onChange={(e) => setSelectedReviewId(e.target.value)}
-            className="rounded-[10px] bg-black/50 border border-white/[0.12] px-3.5 py-2 text-[13.5px] text-on-surface min-h-[40px]"
+            className="w-full sm:w-auto rounded-[10px] bg-black/50 border border-white/[0.12] px-3.5 py-2 text-[13.5px] text-on-surface min-h-[40px]"
           >
             {reviews.map((rev) => (
               <option key={rev.id} value={rev.id}>
@@ -158,37 +167,37 @@ export function FacultyDashboardView() {
         >
           <Lock className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Evaluation is currently turned <strong>OFF</strong> by the Batch Administrator. You can inspect student details, review answers, and uploaded PPT/PDF/DOC files; mark entry is locked until the Admin turns Evaluation ON.
+            Evaluation is currently turned <strong>OFF</strong> by the Batch Administrator. You can inspect student details, review answers, and download uploaded PPT/PDF/DOC files; mark entry is locked until the Admin turns Evaluation ON.
           </span>
         </div>
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="apple-card rounded-[16px] p-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="apple-card rounded-[16px] p-4 sm:p-5">
           <span className="text-[12px] text-text-secondary">Batch Students</span>
-          <p className="text-[28px] font-semibold font-mono tabular-nums text-on-surface mt-1">
+          <p className="text-[26px] sm:text-[28px] font-semibold font-mono tabular-nums text-on-surface mt-1">
             {stats.totalStudents}
           </p>
         </div>
-        <div className="apple-card rounded-[16px] p-5">
+        <div className="apple-card rounded-[16px] p-4 sm:p-5">
           <span className="text-[12px] text-text-secondary">Review Forms Submitted</span>
-          <p className="text-[28px] font-semibold font-mono tabular-nums text-on-surface mt-1">
+          <p className="text-[26px] sm:text-[28px] font-semibold font-mono tabular-nums text-on-surface mt-1">
             {stats.submittedForms}
           </p>
         </div>
-        <div className="apple-card rounded-[16px] p-5">
+        <div className="apple-card rounded-[16px] p-4 sm:p-5">
           <span className="text-[12px] text-text-secondary">Your Submitted Grades</span>
-          <p className="text-[28px] font-semibold font-mono tabular-nums text-success mt-1">
+          <p className="text-[26px] sm:text-[28px] font-semibold font-mono tabular-nums text-success mt-1">
             {stats.mySubmitted}
           </p>
           {stats.myDrafts > 0 && (
             <span className="text-[11.5px] text-warning">{stats.myDrafts} draft saved</span>
           )}
         </div>
-        <div className="apple-card rounded-[16px] p-5">
+        <div className="apple-card rounded-[16px] p-4 sm:p-5">
           <span className="text-[12px] text-text-secondary">Your Average Awarded</span>
-          <p className="text-[28px] font-semibold font-mono tabular-nums text-[#0A84FF] mt-1">
+          <p className="text-[26px] sm:text-[28px] font-semibold font-mono tabular-nums text-[#0A84FF] mt-1">
             {stats.avg !== null ? formatScore(stats.avg) : '—'}
           </p>
           {selectedReview && (
@@ -199,14 +208,14 @@ export function FacultyDashboardView() {
         </div>
       </div>
 
-      {/* Student Queue */}
+      {/* Student Card Grid */}
       {!selectedReview ? (
         <div className="apple-card rounded-[20px] p-8 text-center text-[14px] text-text-secondary">
           No reviews have been created for {activeBatch.name} yet.
         </div>
       ) : (
-        <section className="apple-card rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="apple-card rounded-[20px] p-4 sm:p-6 flex flex-col gap-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -248,71 +257,127 @@ export function FacultyDashboardView() {
               No students match the current filter.
             </div>
           ) : (
-            <div className="divide-y divide-white/[0.07]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
               {filteredStudents.map((student) => {
                 const sub = submissionsByStudent.get(student.id);
                 const myEval = myEvalsByStudent.get(student.id);
+                const canEvaluate =
+                  activeBatch.evaluationOpen && myEval?.status !== 'Submitted';
 
                 return (
-                  <div
+                  <article
                     key={student.id}
-                    className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="apple-surface-inset rounded-[16px] p-4 flex flex-col gap-3"
                   >
-                    <div className="min-w-0 flex flex-col gap-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[12.5px] font-mono text-[#0A84FF]">
-                          {student.regNo}
-                        </span>
-                        <span className="text-white/20">·</span>
-                        <span className="text-[15px] font-semibold text-on-surface">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap text-[12px]">
+                          <span className="font-mono font-semibold text-[#0A84FF]">
+                            {student.regNo}
+                          </span>
+                          <span className="text-white/20">·</span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium ${
+                              myEval?.status === 'Submitted'
+                                ? 'text-success'
+                                : myEval
+                                ? 'text-warning'
+                                : 'text-text-secondary'
+                            }`}
+                          >
+                            {myEval?.status === 'Submitted' ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : (
+                              <Clock className="w-3 h-3" />
+                            )}
+                            <span>
+                              {myEval?.status === 'Submitted'
+                                ? 'Graded'
+                                : myEval
+                                ? 'Draft saved'
+                                : 'Not graded'}
+                            </span>
+                          </span>
+                        </div>
+                        <h3 className="text-[16.5px] font-semibold text-on-surface mt-0.5 truncate">
                           {student.name}
-                        </span>
-                        <span className="text-white/20">·</span>
-                        <span className="text-[12px] font-mono text-text-secondary">
+                        </h3>
+                        <p className="text-[12px] font-mono text-text-secondary truncate">
                           {student.email}
-                        </span>
+                        </p>
                       </div>
-                      <span className="text-[13px] text-text-secondary truncate">
+
+                      {myEval && (
+                        <div className="text-right shrink-0">
+                          <span className="block text-[18px] font-mono font-semibold tabular-nums text-[#0A84FF]">
+                            {formatScore(myEval.totalMarks)}
+                          </span>
+                          <span className="block text-[10.5px] font-mono text-text-secondary">
+                            / {selectedReview.totalMaxMarks}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-white/[0.07] text-[12.5px] flex flex-col gap-0.5">
+                      <p className="text-on-surface font-medium truncate">
                         {student.projectTitle || 'Project title pending'}
-                        {student.projectDomain ? ` · ${student.projectDomain}` : ''}
+                      </p>
+                      <p className="text-text-secondary truncate">
+                        {student.projectDomain || 'Domain unset'}
                         {student.guideName ? ` · Guide: ${student.guideName}` : ''}
-                        {student.mobile ? ` · ${student.mobile}` : ''}
-                      </span>
-                      <div className="flex items-center gap-3 text-[12px] pt-0.5">
+                      </p>
+                      {student.mobile && (
+                        <p className="text-text-secondary font-mono truncate">{student.mobile}</p>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-white/[0.07] flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2 text-[12px]">
                         <span
                           className={`inline-flex items-center gap-1 ${
                             sub ? 'text-success' : 'text-text-secondary'
                           }`}
                         >
-                          <FileText className="w-3 h-3" />
+                          <FileText className="w-3 h-3 shrink-0" />
                           <span>
                             {sub
-                              ? `Form submitted (${sub.uploadedFiles.length} files)`
+                              ? `${sub.uploadedFiles.length} file${sub.uploadedFiles.length === 1 ? '' : 's'} submitted`
                               : 'Form not submitted'}
                           </span>
                         </span>
-                        <span className="text-white/20">·</span>
-                        {myEval ? (
-                          <span
-                            className={`inline-flex items-center gap-1 font-mono ${
-                              myEval.status === 'Submitted'
-                                ? 'text-[#0A84FF]'
-                                : 'text-warning'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>
-                              {myEval.status}: {formatScore(myEval.totalMarks)} /{' '}
-                              {selectedReview.totalMaxMarks}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-text-secondary">
-                            <Clock className="w-3 h-3" />
-                            <span>Awaiting your evaluation</span>
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1 text-text-secondary shrink-0">
+                          <Clock className="w-3 h-3" />
+                          <span>{myEval ? myEval.status : 'Awaiting evaluation'}</span>
+                        </span>
                       </div>
+
+                      {sub && sub.uploadedFiles.length > 0 && (
+                        <div className="flex flex-col gap-1.5">
+                          {sub.uploadedFiles.map((file) => (
+                            <button
+                              key={file.storagePath}
+                              type="button"
+                              onClick={() => handleDownload(file)}
+                              title={`Download ${file.fileName} to your device`}
+                              className="group inline-flex items-center justify-between gap-2 rounded-[9px] border border-white/[0.1] bg-black/30 px-2.5 py-1.5 text-left hover:border-[#0A84FF]/50 hover:bg-[#0A84FF]/10 transition-colors"
+                            >
+                              <span className="min-w-0 inline-flex items-center gap-1.5">
+                                <FileText className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                                <span className="min-w-0">
+                                  <span className="block truncate text-[12px] text-on-surface">
+                                    {file.fileName}
+                                  </span>
+                                  <span className="block text-[10.5px] text-text-secondary">
+                                    {file.fieldLabel}
+                                  </span>
+                                </span>
+                              </span>
+                              <Download className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -322,20 +387,14 @@ export function FacultyDashboardView() {
                         navigate('faculty-evaluate');
                       }}
                       className={`${
-                        activeBatch.evaluationOpen && myEval?.status !== 'Submitted'
-                          ? 'apple-btn-primary'
-                          : 'apple-btn-secondary'
-                      } min-h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-auto`}
+                        canEvaluate ? 'apple-btn-primary' : 'apple-btn-secondary'
+                      } w-full min-h-[38px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5`}
                     >
                       <ClipboardCheck className="w-3.5 h-3.5" />
-                      <span>
-                        {!activeBatch.evaluationOpen || myEval?.status === 'Submitted'
-                          ? 'View Details'
-                          : 'Evaluate Marks'}
-                      </span>
+                      <span>{canEvaluate ? 'Evaluate Marks' : 'View Details'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
-                  </div>
+                  </article>
                 );
               })}
             </div>

@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import {
+  Calculator,
   Download,
   FileSpreadsheet,
   Filter,
@@ -7,6 +8,7 @@ import {
   RotateCcw,
   Search,
   Table2,
+  Users,
   X,
 } from 'lucide-react';
 import { AppleModal } from '../components/AppleModal';
@@ -41,6 +43,7 @@ export function ResultsTableView() {
   const [facultyFilter, setFacultyFilter] = useState<'all' | FacultySlotId>('all');
   const [minAvg, setMinAvg] = useState('');
   const [maxAvg, setMaxAvg] = useState('');
+  const [roundTotalInput, setRoundTotalInput] = useState('');
 
   // Reopen confirmation modal
   const [reopenTarget, setReopenTarget] = useState<{
@@ -64,6 +67,13 @@ export function ResultsTableView() {
     [facultyList]
   );
 
+  // Admin-chosen round total used to convert each student's average.
+  const roundTotal = useMemo(() => {
+    const n = Number(roundTotalInput);
+    if (Number.isFinite(n) && n > 0) return n;
+    return selectedReview?.totalMaxMarks ?? 0;
+  }, [roundTotalInput, selectedReview]);
+
   const allRows = useMemo(() => {
     if (!selectedReview) return [];
     return buildStudentResultRows({
@@ -73,6 +83,38 @@ export function ResultsTableView() {
       evaluations,
     });
   }, [evaluations, selectedReview, students, submissions]);
+
+  // Per-staff totals: every staff member grades the same rubric, so the
+  // "questions" column is the rubric criterion count for the selected review.
+  const staffSummary = useMemo(() => {
+    if (!selectedReview) return null;
+    const questions = selectedReview.markingScheme.length;
+    const rows = activeFaculty.map((fac) => {
+      let graded = 0;
+      let total = 0;
+      for (const row of allRows) {
+        const ev = row.evaluationsByFaculty[fac.id];
+        if (ev?.status === 'Submitted') {
+          graded += 1;
+          total += ev.totalMarks;
+        }
+      }
+      return {
+        fac,
+        graded,
+        total: Math.round(total * 100) / 100,
+        avg: graded > 0 ? Math.round((total / graded) * 100) / 100 : null,
+      };
+    });
+    const combinedTotal =
+      Math.round(rows.reduce((sum, r) => sum + r.total, 0) * 100) / 100;
+    const gradedTotal = rows.reduce((sum, r) => sum + r.graded, 0);
+    const combinedAvg =
+      gradedTotal > 0
+        ? Math.round((combinedTotal / gradedTotal) * 100) / 100
+        : null;
+    return { questions, rows, combinedTotal, gradedTotal, combinedAvg };
+  }, [activeFaculty, allRows, selectedReview]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -372,6 +414,107 @@ export function ResultsTableView() {
             </div>
           </section>
 
+          {/* Per-Staff Marks Summary + Combined Totals */}
+          {staffSummary && (
+            <section className="apple-card rounded-[18px] p-4 sm:p-5 flex flex-col gap-4 no-print">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Users className="w-4 h-4 text-[#0A84FF] mt-0.5 shrink-0" />
+                  <div>
+                    <h2 className="text-[15px] font-semibold text-on-surface">
+                      Per-Staff Marks Summary
+                    </h2>
+                    <p className="text-[12.5px] text-text-secondary">
+                      All staff evaluate the same {staffSummary.questions}-question rubric.
+                      Totals are the marks each staff member awarded across students.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-text-secondary">
+                  <Calculator className="w-4 h-4 text-[#0A84FF]" />
+                  <span className="whitespace-nowrap">Round final total to</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={roundTotalInput}
+                    onChange={(e) => setRoundTotalInput(e.target.value)}
+                    placeholder={String(selectedReview.totalMaxMarks || 50)}
+                    className="w-24 rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13px] font-mono tabular-nums text-on-surface"
+                  />
+                  <span className="font-mono text-on-surface">
+                    {formatScore(roundTotal)}
+                  </span>
+                </label>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-white/[0.1] text-text-secondary text-[11px] uppercase tracking-[0.04em]">
+                      <th className="py-2 pr-3 whitespace-nowrap">Staff</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">Questions</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">Graded</th>
+                      <th className="py-2 px-3 text-right whitespace-nowrap">Total Awarded</th>
+                      <th className="py-2 pl-3 text-right whitespace-nowrap">Avg / Student</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {staffSummary.rows.map(({ fac, graded, total, avg }) => (
+                      <tr key={fac.id}>
+                        <td className="py-2 pr-3 whitespace-nowrap">
+                          <span className="font-mono text-[#0A84FF] uppercase mr-1.5">
+                            {fac.id}
+                          </span>
+                          <span className="text-on-surface">{fac.name}</span>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-text-secondary">
+                          {staffSummary.questions}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-on-surface">
+                          {graded}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-on-surface">
+                          {formatScore(total)}
+                        </td>
+                        <td className="py-2 pl-3 text-right font-mono tabular-nums text-[#0A84FF]">
+                          {avg !== null ? formatScore(avg) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="border-t border-white/[0.14] bg-white/[0.03]">
+                      <td className="py-2.5 pr-3 font-semibold text-on-surface whitespace-nowrap">
+                        All Staff Combined
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-text-secondary">
+                        {staffSummary.questions}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-on-surface">
+                        {staffSummary.gradedTotal}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-success">
+                        {formatScore(staffSummary.combinedTotal)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-mono tabular-nums font-semibold text-[#0A84FF]">
+                        {staffSummary.combinedAvg !== null
+                          ? formatScore(staffSummary.combinedAvg)
+                          : '—'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-[12px] text-text-secondary">
+                Combined total = sum of every staff member&apos;s awarded marks. The
+                &quot;Final&quot; column converts each student&apos;s average out of{' '}
+                {selectedReview.totalMaxMarks} to the admin-chosen round total of{' '}
+                {formatScore(roundTotal)}.
+              </p>
+            </section>
+          )}
+
           {/* Excel-Like Data Grid */}
           <section className="apple-card rounded-[20px] p-4 sm:p-5 all-teams-print-table">
             {filteredRows.length === 0 ? (
@@ -401,6 +544,9 @@ export function ResultsTableView() {
                         Avg / {selectedReview.totalMaxMarks}
                       </th>
                       <th className="py-2.5 pl-3 text-right whitespace-nowrap">%</th>
+                      <th className="py-2.5 pl-3 text-right whitespace-nowrap">
+                        Final / {formatScore(roundTotal)}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
@@ -474,6 +620,17 @@ export function ResultsTableView() {
                         </td>
                         <td className="py-2.5 pl-3 text-right font-mono tabular-nums text-on-surface whitespace-nowrap">
                           {row.percentage !== null ? `${row.percentage}%` : '—'}
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-mono tabular-nums font-semibold text-[#0A84FF] whitespace-nowrap">
+                          {row.averageScore !== null && selectedReview.totalMaxMarks > 0
+                            ? formatScore(
+                                Math.round(
+                                  (row.averageScore / selectedReview.totalMaxMarks) *
+                                    roundTotal *
+                                    10
+                                ) / 10
+                              )
+                            : '—'}
                         </td>
                       </tr>
                     ))}

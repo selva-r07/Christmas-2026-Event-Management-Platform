@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  ExternalLink,
+  Download,
   FileText,
   Loader2,
   Lock,
@@ -370,9 +370,10 @@ export function FacultyEvaluateView() {
                                 )
                               );
                             }}
+                            title="Download this file to your device"
                             className="inline-flex items-center gap-1 text-[12px] text-[#0A84FF] hover:underline mt-1"
                           >
-                            <ExternalLink className="w-3 h-3" />
+                            <Download className="w-3 h-3" />
                             <span>Download carried-forward file</span>
                           </button>
                         )}
@@ -433,6 +434,7 @@ export function FacultyEvaluateView() {
                                 )
                               );
                             }}
+                            title={`Download ${file.fileName} to your device`}
                             className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2 text-left"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
@@ -446,7 +448,10 @@ export function FacultyEvaluateView() {
                                 </span>
                               </div>
                             </div>
-                            <ExternalLink className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                            <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] shrink-0">
+                              <Download className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Download</span>
+                            </span>
                           </button>
                         ))}
                       </div>

@@ -166,6 +166,8 @@ interface PortalContextValue {
       projectTitle: string;
       projectDomain: string;
       guideName: string;
+      /** Manual admin entry defaults to Registered; QR self-registration is optional. */
+      registrationStatus?: 'Pending' | 'Registered';
     }
   ) => Promise<void>;
   updateStudent: (
@@ -1123,8 +1125,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           projectTitle: payload.projectTitle.trim(),
           projectDomain: payload.projectDomain.trim(),
           guideName: payload.guideName.trim(),
-          registrationStatus: 'Pending',
-          registeredAt: null,
+          registrationStatus: payload.registrationStatus ?? 'Pending',
+          registeredAt:
+            payload.registrationStatus === 'Registered' ? serverTimestamp() : null,
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),

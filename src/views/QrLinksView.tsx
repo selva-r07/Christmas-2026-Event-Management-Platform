@@ -51,7 +51,7 @@ export function QrLinksView() {
           QR &amp; Temporary Link Control
         </h1>
         <p className="text-[13.5px] text-text-secondary max-w-3xl">
-          Students do not have an always-on portal. Turn links ON only during scheduled registration or review submission windows, then turn them OFF immediately afterward.
+          QR self-registration is <strong className="text-on-surface">optional</strong> — you can also add students manually from the Students roster. Turn links ON only during scheduled registration or review submission windows, then turn them OFF immediately afterward.
         </p>
       </div>
 
