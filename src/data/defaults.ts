@@ -181,7 +181,7 @@ export const SAMPLE_STUDENT_ROSTER: Array<{
   guideName: string;
 }> = [
   {
-    regNo: '25PDS001',
+    regNo: '25-PDS-001',
     name: 'Ananya Krishnan',
     email: '25pds001@loyolacollege.edu',
     projectTitle: 'Early Sepsis Risk Stratification via Temporal Attention',
@@ -189,7 +189,7 @@ export const SAMPLE_STUDENT_ROSTER: Array<{
     guideName: 'Dr. Kavitha S',
   },
   {
-    regNo: '25PDS002',
+    regNo: '25-PDS-002',
     name: 'Bharathwaj R',
     email: '25pds002@loyolacollege.edu',
     projectTitle: 'Multilingual Tamil-English Academic Summarizer',
@@ -197,7 +197,7 @@ export const SAMPLE_STUDENT_ROSTER: Array<{
     guideName: 'Prof. Arvind M',
   },
   {
-    regNo: '25PDS003',
+    regNo: '25-PDS-003',
     name: 'Divya Bharathi S',
     email: '25pds003@loyolacollege.edu',
     projectTitle: 'Automated Solar Panel Micro-Crack Inspection',
@@ -205,7 +205,7 @@ export const SAMPLE_STUDENT_ROSTER: Array<{
     guideName: 'Dr. Meenakshi V',
   },
   {
-    regNo: '25PDS004',
+    regNo: '25-PDS-004',
     name: 'Gokulnath P',
     email: '25pds004@loyolacollege.edu',
     projectTitle: 'UPI Fraud Graph Anomaly Detection Pipeline',

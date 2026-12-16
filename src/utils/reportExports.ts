@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { Batch, FacultyProfile, Review, StudentResultRow } from '../types/portal';
+import { displayRegNo } from './regNo';
 import { formatScore } from './scoring';
 
 function safeExcelText(value: string): string {
@@ -21,7 +22,7 @@ export function exportFilteredResultsExcel(params: {
 
   const sheetRows = rows.map((row) => {
     const base: Record<string, string | number> = {
-      'Reg. No.': safeExcelText(row.student.regNo),
+      'Reg. No.': safeExcelText(displayRegNo(row.student.regNo)),
       'Student Name': safeExcelText(row.student.name),
       'College Email': safeExcelText(row.student.email),
       'Project Title': safeExcelText(row.student.projectTitle || '—'),
@@ -103,7 +104,7 @@ export function exportFilteredResultsPdf(params: {
   ];
 
   const body = rows.map((row) => [
-    row.student.regNo,
+    displayRegNo(row.student.regNo),
     row.student.name,
     row.student.projectTitle || '—',
     row.submission ? 'Submitted' : 'Pending',

@@ -1186,7 +1186,7 @@ export function ReviewsBuilderView() {
               <input
                 type="text"
                 readOnly
-                value="25PDS001"
+                value="26-PDS-017"
                 className="w-full rounded-[9px] bg-black/40 border border-white/[0.08] px-3 py-2 text-[13.5px] font-mono text-text-secondary"
               />
             </div>

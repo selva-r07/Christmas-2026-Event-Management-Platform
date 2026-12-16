@@ -20,6 +20,17 @@ import { Student } from '../types/portal';
 import { formatScore } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
 import { ImportedStudentDraft, parseStudentRosterFile } from '../utils/studentImport';
+import {
+  displayRegNo,
+  formatRegNoInput,
+  isValidRegNo,
+  normalizeRegNo,
+  REG_NO_ERROR,
+  REG_NO_EXAMPLE,
+  REG_NO_RULE,
+  regNoEmailLocalPart,
+  regNoMatches,
+} from '../utils/regNo';
 
 export function StudentsView() {
   const {
@@ -70,7 +81,7 @@ export function StudentsView() {
       if (statusFilter !== 'all' && s.registrationStatus !== statusFilter) return false;
       if (!q) return true;
       return (
-        s.regNo.toLowerCase().includes(q) ||
+        regNoMatches(s.regNo, q) ||
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
         s.projectTitle.toLowerCase().includes(q)
@@ -97,7 +108,7 @@ export function StudentsView() {
 
   const openEditModal = (student: Student) => {
     setEditingStudent(student);
-    setRegNo(student.regNo);
+    setRegNo(displayRegNo(student.regNo));
     setName(student.name);
     setEmail(student.email);
     setMobile(student.mobile);
@@ -111,10 +122,10 @@ export function StudentsView() {
   };
 
   const handleRegNoChange = (val: string) => {
-    const clean = val.toUpperCase();
+    const clean = formatRegNoInput(val);
     setRegNo(clean);
     if (!editingStudent && clean.trim()) {
-      setEmail(`${clean.trim().toLowerCase()}@loyolacollege.edu`);
+      setEmail(`${regNoEmailLocalPart(clean)}@loyolacollege.edu`);
     }
   };
 
@@ -125,12 +136,17 @@ export function StudentsView() {
       setFormError('Registration number, student name, and official college email are required.');
       return;
     }
+    const canonicalRegNo = normalizeRegNo(regNo);
+    if (!isValidRegNo(canonicalRegNo)) {
+      setFormError(REG_NO_ERROR);
+      return;
+    }
 
     setSaving(true);
     try {
       if (editingStudent) {
         await updateStudent(activeBatch.id, editingStudent.id, {
-          regNo,
+          regNo: canonicalRegNo,
           name,
           email,
           mobile,
@@ -142,7 +158,7 @@ export function StudentsView() {
         });
       } else {
         await createStudent(activeBatch.id, {
-          regNo,
+          regNo: canonicalRegNo,
           name,
           email,
           mobile,
@@ -315,7 +331,7 @@ export function StudentsView() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-[12px]">
                         <span className="font-mono font-semibold text-[#0A84FF]">
-                          {student.regNo}
+                          {displayRegNo(student.regNo)}
                         </span>
                         <span className="text-white/20">·</span>
                         <span
@@ -417,9 +433,16 @@ export function StudentsView() {
                 required
                 value={regNo}
                 onChange={(e) => handleRegNoChange(e.target.value)}
-                placeholder="e.g., 25PDS001"
+                placeholder={`e.g., ${REG_NO_EXAMPLE}`}
+                maxLength={10}
+                autoCapitalize="characters"
+                spellCheck={false}
                 className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
               />
+              <p className="text-[11.5px] text-text-secondary">
+                Format <span className="font-mono text-on-surface">{REG_NO_RULE}</span> — year, PDS (PG Data
+                Science), 3-digit roll number.
+              </p>
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-on-surface">Student Name *</label>
@@ -444,7 +467,7 @@ export function StudentsView() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="25pds001@loyolacollege.edu"
+                placeholder="26pds017@loyolacollege.edu"
                 className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
               />
             </div>
@@ -559,14 +582,14 @@ export function StudentsView() {
           <p className="text-[13.5px] text-text-secondary">
             Found <strong className="text-on-surface">{importPreview?.drafts.length ?? 0}</strong> valid students
             {importPreview?.skippedRows
-              ? ` (${importPreview.skippedRows} duplicate or incomplete rows skipped)`
+              ? ` (${importPreview.skippedRows} skipped — duplicate, incomplete, or register number not in ${REG_NO_EXAMPLE} format)`
               : ''}
             .
           </p>
           <div className="max-h-56 overflow-y-auto apple-surface-inset rounded-[12px] p-3 divide-y divide-white/[0.06] text-[12.5px]">
             {importPreview?.drafts.slice(0, 30).map((d) => (
               <div key={d.email} className="py-2 flex items-center justify-between gap-3">
-                <span className="font-mono text-[#0A84FF]">{d.regNo}</span>
+                <span className="font-mono text-[#0A84FF]">{displayRegNo(d.regNo)}</span>
                 <span className="text-on-surface truncate flex-1">{d.name}</span>
                 <span className="font-mono text-text-secondary truncate">{d.email}</span>
               </div>
@@ -600,7 +623,7 @@ export function StudentsView() {
       >
         <div className="flex flex-col gap-4">
           <h2 id="delete-student-title" className="text-[18px] font-semibold text-on-surface">
-            Remove {deleteTarget?.name} ({deleteTarget?.regNo})?
+            Remove {deleteTarget?.name} ({deleteTarget ? displayRegNo(deleteTarget.regNo) : ''})?
           </h2>
           <p className="text-[13.5px] text-text-secondary">
             This permanently deletes this student profile along with their review submissions and faculty evaluation records in {activeBatch.name}.
@@ -639,7 +662,7 @@ export function StudentsView() {
           <div className="flex flex-col gap-5">
             <div className="border-b border-white/[0.08] pb-3">
               <span className="text-[12px] font-mono text-[#0A84FF]">
-                {historyStudent.regNo} · {historyStudent.email}
+                {displayRegNo(historyStudent.regNo)} · {historyStudent.email}
               </span>
               <h2 id="student-history-title" className="text-[20px] font-semibold text-on-surface mt-0.5">
                 {historyStudent.name} — Review History

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
+import { displayRegNo, regNoMatches } from '../utils/regNo';
 import { downloadStoredDocument } from '../utils/storageClient';
 import { collectStudentDocuments, reviewMeta } from '../utils/carryForward';
 
@@ -60,7 +61,7 @@ export function FacultyEvaluateView() {
     if (!q) return activeStudents;
     return activeStudents.filter(
       (s) =>
-        s.regNo.toLowerCase().includes(q) ||
+        regNoMatches(s.regNo, q) ||
         s.name.toLowerCase().includes(q) ||
         s.projectTitle.toLowerCase().includes(q)
     );
@@ -279,7 +280,7 @@ export function FacultyEvaluateView() {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[11.5px] font-mono">
-                      <span className="text-[#0A84FF]">{st.regNo}</span>
+                      <span className="text-[#0A84FF]">{displayRegNo(st.regNo)}</span>
                       <span className="text-white/20">·</span>
                       <span className={hasSub ? 'text-success' : 'text-text-secondary'}>
                         {hasSub ? 'Submitted' : 'No form'}
@@ -317,7 +318,7 @@ export function FacultyEvaluateView() {
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
                 <div>
                   <div className="flex items-center gap-2 text-[12.5px] font-mono flex-wrap">
-                    <span className="text-[#0A84FF]">{selectedStudent.regNo}</span>
+                    <span className="text-[#0A84FF]">{displayRegNo(selectedStudent.regNo)}</span>
                     <span className="text-white/20">·</span>
                     <span className="text-text-secondary">{selectedStudent.email}</span>
                     {selectedStudent.mobile && (

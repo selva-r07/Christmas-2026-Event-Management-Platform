@@ -37,6 +37,7 @@ import {
   handleFirestoreError,
 } from '../firebase';
 import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
+import { displayRegNo } from '../utils/regNo';
 import {
   buildPriorEntries,
   findPriorFile,
@@ -630,7 +631,7 @@ export function TemporaryStudentIntakeView({
                 </h1>
                 <p className="text-[14px] text-text-secondary leading-relaxed">
                   Only students listed on the authorized batch roster (such as{' '}
-                  <span className="font-mono text-on-surface">25pds001@loyolacollege.edu</span>) can access this form. Your name and department registration number will be prefilled automatically.
+                  <span className="font-mono text-on-surface">26pds017@loyolacollege.edu</span>) can access this form. Your name and department registration number will be prefilled automatically.
                 </p>
               </div>
 
@@ -715,7 +716,7 @@ export function TemporaryStudentIntakeView({
                   <input
                     type="text"
                     readOnly
-                    value={phase.student.regNo}
+                    value={displayRegNo(phase.student.regNo)}
                     className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] font-mono text-on-surface cursor-not-allowed"
                   />
                 </div>
@@ -846,7 +847,7 @@ export function TemporaryStudentIntakeView({
                   <input
                     type="text"
                     readOnly
-                    value={phase.student.regNo}
+                    value={displayRegNo(phase.student.regNo)}
                     className="w-full rounded-[10px] bg-black/40 border border-white/[0.08] px-3.5 py-2.5 text-[14px] font-mono text-on-surface cursor-not-allowed"
                   />
                 </div>
@@ -1200,7 +1201,7 @@ export function TemporaryStudentIntakeView({
                 <span className="text-text-secondary">
                   Student: <strong className="text-on-surface">{phase.studentName}</strong>
                 </span>
-                <span className="font-mono text-[#0A84FF]">{phase.regNo}</span>
+                <span className="font-mono text-[#0A84FF]">{displayRegNo(phase.regNo)}</span>
               </div>
 
               <div className="flex justify-end">

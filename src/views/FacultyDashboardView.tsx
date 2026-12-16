@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { formatScore } from '../utils/scoring';
+import { displayRegNo, regNoMatches } from '../utils/regNo';
 import { downloadStoredDocument } from '../utils/storageClient';
 import {
   collectStudentDocuments,
@@ -126,7 +127,7 @@ export function FacultyDashboardView() {
       if (filterMode === 'graded' && ev?.status !== 'Submitted') return false;
       if (!q) return true;
       return (
-        st.regNo.toLowerCase().includes(q) ||
+        regNoMatches(st.regNo, q) ||
         st.name.toLowerCase().includes(q) ||
         st.projectTitle.toLowerCase().includes(q) ||
         st.projectDomain.toLowerCase().includes(q) ||
@@ -294,7 +295,7 @@ export function FacultyDashboardView() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap text-[12px]">
                           <span className="font-mono font-semibold text-[#0A84FF]">
-                            {student.regNo}
+                            {displayRegNo(student.regNo)}
                           </span>
                           <span className="text-white/20">·</span>
                           <span

@@ -72,6 +72,7 @@ import {
   sanitizeFirestoreId,
 } from '../utils/scoring';
 import { ImportedStudentDraft } from '../utils/studentImport';
+import { isValidRegNo, normalizeRegNo, REG_NO_ERROR } from '../utils/regNo';
 
 export interface ToastState {
   id: number;
@@ -1202,7 +1203,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   // Student CRUD
   const createStudent: PortalContextValue['createStudent'] = useCallback(
     async (batchId, payload) => {
-      const regNo = payload.regNo.trim().toUpperCase();
+      const regNo = normalizeRegNo(payload.regNo);
+      if (!isValidRegNo(regNo)) throw new Error(REG_NO_ERROR);
       const email = payload.email.trim().toLowerCase();
       const id = sanitizeFirestoreId(regNo);
       if (students.some((s) => s.id === id || s.email.toLowerCase() === email)) {
@@ -1244,9 +1246,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const updateStudent: PortalContextValue['updateStudent'] = useCallback(
     async (batchId, studentId, payload) => {
+      const regNo = normalizeRegNo(payload.regNo);
+      if (!isValidRegNo(regNo)) {
+        showToast(REG_NO_ERROR, 'warning');
+        return;
+      }
       try {
         await updateDoc(doc(db, 'batches', batchId, 'students', studentId), {
-          regNo: payload.regNo.trim().toUpperCase(),
+          regNo,
           name: payload.name.trim(),
           email: payload.email.trim().toLowerCase(),
           mobile: payload.mobile.trim(),
@@ -1261,7 +1268,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           'manage_student',
           batchId,
           'Updated student profile',
-          `${payload.regNo.trim().toUpperCase()} · ${payload.name.trim()}`
+          `${regNo} · ${payload.name.trim()}`
         );
         showToast('Student profile updated', 'success');
       } catch (err) {
@@ -1307,7 +1314,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       const existingEmails = new Set(students.map((s) => s.email.toLowerCase()));
       const existingIds = new Set(students.map((s) => s.id));
       const toCreate = drafts.filter((d) => {
-        const id = sanitizeFirestoreId(d.regNo);
+        if (!isValidRegNo(normalizeRegNo(d.regNo))) return false;
+        const id = sanitizeFirestoreId(normalizeRegNo(d.regNo));
         return !existingEmails.has(d.email.toLowerCase()) && !existingIds.has(id);
       });
       if (toCreate.length === 0) return 0;
@@ -1322,7 +1330,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             wb.set(doc(db, 'batches', batchId, 'students', id), {
               id,
               batchId,
-              regNo: item.regNo.trim().toUpperCase(),
+              regNo: normalizeRegNo(item.regNo),
               name: item.name.trim(),
               email: item.email.trim().toLowerCase(),
               mobile: item.mobile.trim(),

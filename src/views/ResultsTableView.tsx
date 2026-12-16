@@ -19,6 +19,7 @@ import {
   exportFilteredResultsPdf,
 } from '../utils/reportExports';
 import { buildStudentResultRows, formatScore } from '../utils/scoring';
+import { displayRegNo, regNoMatches } from '../utils/regNo';
 
 export function ResultsTableView() {
   const {
@@ -151,7 +152,7 @@ export function ResultsTableView() {
 
       if (q) {
         const hit =
-          row.student.regNo.toLowerCase().includes(q) ||
+          regNoMatches(row.student.regNo, q) ||
           row.student.name.toLowerCase().includes(q) ||
           row.student.projectTitle.toLowerCase().includes(q) ||
           row.student.projectDomain.toLowerCase().includes(q);
@@ -556,7 +557,7 @@ export function ResultsTableView() {
                         className="hover:bg-white/[0.03] transition-colors"
                       >
                         <td className="py-2.5 pr-3 font-mono text-[#0A84FF] whitespace-nowrap">
-                          {row.student.regNo}
+                          {displayRegNo(row.student.regNo)}
                         </td>
                         <td className="py-2.5 px-3 font-medium text-on-surface whitespace-nowrap">
                           {row.student.name}

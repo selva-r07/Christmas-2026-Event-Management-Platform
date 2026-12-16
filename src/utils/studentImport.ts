@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { isValidRegNo, normalizeRegNo, regNoEmailLocalPart } from './regNo';
 
 export interface ImportedStudentDraft {
   regNo: string;
@@ -57,7 +58,7 @@ export async function parseStudentRosterFile(file: File): Promise<{
       normalized[normalizeStudentHeaderKey(key)] = String(val ?? '').trim();
     }
 
-    const regNo = (
+    const rawRegNo = (
       normalized.regno ||
       normalized.regnumber ||
       normalized.registrationnumber ||
@@ -69,6 +70,8 @@ export async function parseStudentRosterFile(file: File): Promise<{
     )
       .trim()
       .toUpperCase();
+    // Canonical department register number: YY-PDS-NNN (e.g. 26-PDS-017).
+    const regNo = normalizeRegNo(rawRegNo);
 
     const name = (
       normalized.name ||
@@ -88,10 +91,16 @@ export async function parseStudentRosterFile(file: File): Promise<{
       .toLowerCase();
 
     if (!email && regNo) {
-      email = `${regNo.toLowerCase()}@loyolacollege.edu`;
+      email = `${regNoEmailLocalPart(regNo)}@loyolacollege.edu`;
     }
 
-    if (!regNo || !name || !isValidInstitutionalEmail(email) || seenEmails.has(email)) {
+    if (
+      !regNo ||
+      !isValidRegNo(regNo) ||
+      !name ||
+      !isValidInstitutionalEmail(email) ||
+      seenEmails.has(email)
+    ) {
       skippedRows += 1;
       continue;
     }
