@@ -27,7 +27,6 @@ import {
 import {
   ALLOWED_UPLOAD_FORMATS,
   MAX_UPLOAD_MB,
-  STUDENT_QUOTA_MB,
   UPLOAD_FORMAT_ACCEPT_STRING,
 } from '../data/defaults';
 import {
@@ -362,7 +361,6 @@ export function TemporaryStudentIntakeView({
         batchId: phase.linkDoc.batchId,
         reviewId: phase.review.id,
         studentId: phase.student.id,
-        fieldId,
         onProgress: (pct) => {
           setUploadProgress((prev) => ({ ...prev, [fieldId]: pct }));
         },
@@ -559,15 +557,6 @@ export function TemporaryStudentIntakeView({
       return changed ? next : prev;
     });
   }, [phase, priorEntries]);
-
-  // Bytes already uploaded for THIS review, shown as a hint next to each
-  // uploader. The API re-checks against the per-review quota and is authoritative.
-  const storageUsedMb = useMemo(
-    () =>
-      uploadedFiles.reduce((total, f) => total + (Number(f.fileSize) || 0), 0) /
-      (1024 * 1024),
-    [uploadedFiles]
-  );
 
   return (
     <div
@@ -1076,8 +1065,6 @@ export function TemporaryStudentIntakeView({
                             </span>
                             <span className="text-[12px] text-text-secondary">
                               Max size {Math.min(field.maxFileSizeMb || MAX_UPLOAD_MB, MAX_UPLOAD_MB)} MB
-                              {' · '}
-                              {storageUsedMb.toFixed(1)} of {STUDENT_QUOTA_MB} MB used in this review
                             </span>
                             <input
                               type="file"

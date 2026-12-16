@@ -47,14 +47,6 @@ export const MAX_UPLOAD_MB = Math.max(
   )
 );
 
-// Hard storage quota per student **per review** - every document submitted for
-// one review, combined. The API rejects any upload that would push the student
-// over this total, so a student can never occupy more than this for one review.
-export const STUDENT_QUOTA_MB = Math.max(
-  1,
-  Number(import.meta.env.VITE_STUDENT_QUOTA_MB) || 4
-);
-
 export const DEFAULT_PORTAL_CONFIG: PortalPublicConfig = {
   portalTitle: 'Project Evaluation Management Portal',
   departmentName: DEFAULT_DEPARTMENT_NAME,
