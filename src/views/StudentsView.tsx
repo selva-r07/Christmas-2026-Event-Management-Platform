@@ -65,7 +65,7 @@ export function StudentsView() {
   const [regNo, setRegNo] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [mobile, setMobile] = useState('');
+
   const [projectTitle, setProjectTitle] = useState('');
   const [projectDomain, setProjectDomain] = useState('');
   const [guideName, setGuideName] = useState('');
@@ -138,7 +138,6 @@ export function StudentsView() {
     setRegNo('');
     setName('');
     setEmail('');
-    setMobile('');
     setProjectTitle('');
     setProjectDomain('');
     setGuideName('None');
@@ -153,7 +152,6 @@ export function StudentsView() {
     setRegNo(displayRegNo(student.regNo));
     setName(student.name);
     setEmail(student.email);
-    setMobile(student.mobile);
     setProjectTitle(student.projectTitle);
     setProjectDomain(student.projectDomain);
     setGuideName(student.guideName.trim() || 'None');
@@ -191,7 +189,9 @@ export function StudentsView() {
           regNo: canonicalRegNo,
           name,
           email,
-          mobile,
+          // Mobile is no longer collected in the admin form; preserve any
+          // number already on record (e.g. filled by the student via QR).
+          mobile: editingStudent.mobile,
           projectTitle,
           projectDomain,
           guideName,
@@ -203,7 +203,7 @@ export function StudentsView() {
           regNo: canonicalRegNo,
           name,
           email,
-          mobile,
+          mobile: '',
           projectTitle,
           projectDomain,
           guideName,
@@ -532,30 +532,18 @@ export function StudentsView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-medium text-on-surface">
-                Official Loyola Email *
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="26pds017@loyolacollege.edu"
-                className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-medium text-on-surface">Mobile Number</label>
-              <input
-                type="tel"
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="Optional"
-                className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] text-on-surface"
-              />
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[13px] font-medium text-on-surface">
+              Official Loyola Email *
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="26pds017@loyolacollege.edu"
+              className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
