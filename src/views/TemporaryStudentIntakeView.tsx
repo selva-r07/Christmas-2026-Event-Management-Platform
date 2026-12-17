@@ -48,6 +48,7 @@ import {
 } from '../firebase';
 import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
 import { displayRegNo } from '../utils/regNo';
+import { formatSubmissionTime } from '../utils/scoring';
 import {
   buildPriorEntries,
   extractProjectMetadataFromAnswers,
@@ -81,6 +82,13 @@ type IntakePhase =
       kind: 'already_registered';
       linkDoc: LinkToken;
       student: Student;
+    }
+  | {
+      kind: 'already_submitted';
+      linkDoc: LinkToken;
+      student: Student;
+      review: Review;
+      submission: ReviewSubmission;
     }
   | {
       kind: 'ready_registration';
@@ -275,6 +283,21 @@ export function TemporaryStudentIntakeView({
         allSubs.find((s) => s.reviewId === review.id) ?? null;
       const priorSubmissions = allSubs.filter((s) => s.reviewId !== review.id);
 
+      // One-time submission lock: this student already submitted this review
+      // (registration + form confirmed earlier). Show their locked record
+      // read-only instead of an editable form - re-submitting/re-editing is
+      // also denied server-side by Firestore rules (create-only for students).
+      if (existingSubmission) {
+        setPhase({
+          kind: 'already_submitted',
+          linkDoc,
+          student,
+          review,
+          submission: existingSubmission,
+        });
+        return;
+      }
+
       // Best-effort: read the earlier review documents so carried-forward values
       // can be labelled with their review name. Closed reviews may be denied by
       // the rules; the submission snapshot is used as a fallback in that case.
@@ -292,8 +315,10 @@ export function TemporaryStudentIntakeView({
         })
       );
 
-      setAnswers(existingSubmission?.answers ?? {});
-      setUploadedFiles(existingSubmission?.uploadedFiles ?? []);
+      // No existing submission reaches this point (locked above), so the
+      // form always starts empty for a first-time submission.
+      setAnswers({});
+      setUploadedFiles([]);
 
       if (student.registrationStatus === 'Pending') {
         setMobile(student.mobile || '');
@@ -562,6 +587,13 @@ export function TemporaryStudentIntakeView({
   const handleReviewSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (phase.kind !== 'ready_review') return;
+    if (phase.existingSubmission) {
+      // Defense in depth: the load flow already routes submitted students to
+      // the locked already-submitted screen, and Firestore rules deny
+      // student updates - a submission can only ever be created once.
+      setFormError('This review form was already submitted and cannot be edited or submitted again.');
+      return;
+    }
     setFormError(null);
 
     // Validate required fields
@@ -596,14 +628,7 @@ export function TemporaryStudentIntakeView({
     }
 
     try {
-      if (phase.existingSubmission) {
-        await updateDoc(docRef, {
-          answers,
-          answerLabels,
-          uploadedFiles,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
+      {
         await setDoc(docRef, {
           id: submissionId,
           batchId: phase.linkDoc.batchId,
@@ -888,6 +913,109 @@ export function TemporaryStudentIntakeView({
                   className="apple-btn-primary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-semibold"
                 >
                   Switch Google Account
+                </button>
+              </div>
+            </div>
+          )}
+
+          {phase.kind === 'already_submitted' && (
+            <div className="apple-card rounded-[22px] p-6 sm:p-8 flex flex-col gap-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-6 h-6 text-success shrink-0 mt-0.5" />
+                  <div>
+                    <h1 className="text-[20px] font-semibold text-on-surface">
+                      Review Already Submitted
+                    </h1>
+                    <p className="text-[13.5px] text-text-secondary mt-0.5">
+                      You already submitted {phase.review.title} for {phase.linkDoc.batchName} on{' '}
+                      {formatSubmissionTime(phase.submission.submittedAt)}. This form is locked
+                      and cannot be edited or submitted again. Contact the Department Admin if
+                      something needs correction.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSwitchAccount()}
+                  className="inline-flex items-center gap-1.5 text-[12.5px] text-text-secondary hover:text-on-surface"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Switch Account</span>
+                </button>
+              </div>
+
+              <div className="apple-surface-inset rounded-[14px] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Department Reg. No.</span>
+                  <span className="font-mono text-on-surface font-medium">
+                    {displayRegNo(phase.student.regNo)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Student Name</span>
+                  <span className="text-on-surface font-medium">{phase.student.name}</span>
+                </div>
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Submitted Date & Time</span>
+                  <span className="text-on-surface font-medium">
+                    {formatSubmissionTime(phase.submission.submittedAt)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11.5px] text-text-secondary block">Review</span>
+                  <span className="text-on-surface font-medium">{phase.review.title}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5 text-[12.5px]">
+                <span className="text-[12.5px] font-semibold text-on-surface">Your Submitted Answers (Read-Only)</span>
+                {Object.entries(phase.submission.answers ?? {}).map(([fid, val]) => (
+                  <div key={fid} className="flex flex-col">
+                    <span className="text-text-secondary">
+                      {phase.submission.answerLabels?.[fid] ??
+                        phase.review.formFields.find((f) => f.id === fid)?.label ??
+                        fid}
+                    </span>
+                    <span className="text-on-surface break-words whitespace-pre-wrap">
+                      {String(val ?? '—')}
+                    </span>
+                  </div>
+                ))}
+                {phase.submission.uploadedFiles.length > 0 && (
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    {phase.submission.uploadedFiles.map((file) => (
+                      <button
+                        key={file.storagePath}
+                        type="button"
+                        onClick={() => {
+                          void downloadStoredDocument(file).catch((err) =>
+                            setFormError(
+                              err instanceof Error ? err.message : 'Unable to download file'
+                            )
+                          );
+                        }}
+                        title={`Download ${file.fileName}`}
+                        className="inline-flex items-center gap-1.5 max-w-full text-left text-[#0A84FF] hover:underline"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span className="flex flex-col min-w-0">
+                          <span className="truncate">{file.fileName}</span>
+                          <span className="text-[11px] text-text-secondary">{file.fieldLabel}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-medium"
+                >
+                  Return to Portal Home
                 </button>
               </div>
             </div>

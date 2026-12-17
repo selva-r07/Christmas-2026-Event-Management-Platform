@@ -623,6 +623,12 @@ service cloud.firestore {
               && incoming().studentName == get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.name
               && incoming().regNo == get(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId)).data.regNo)
           );
+        // One-time submission lock: students CREATE their submission once
+        // (final confirmation). Student updates are denied entirely, so a
+        // submitted form can never be re-edited or re-submitted - even by
+        // re-opening the QR link, in another tab, or via direct API calls.
+        // Only the admin may correct a submission afterwards. Students who
+        // have not submitted yet are unaffected (create path above).
         allow update: if isValidId(batchId) && isValidId(submissionId)
           && isValidReviewSubmission(incoming())
           && incoming().id == existing().id && incoming().batchId == existing().batchId
@@ -630,16 +636,7 @@ service cloud.firestore {
           && incoming().studentEmail == existing().studentEmail
           && incoming().studentName == existing().studentName && incoming().regNo == existing().regNo
           && incoming().submittedAt == existing().submittedAt && incoming().updatedAt == request.time
-          && (
-            isBatchAdmin(batchId)
-            || (isVerifiedGoogleUser()
-              && existing().studentEmail == userEmail()
-              && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(existing().studentId))
-              && get(/databases/$(database)/documents/batches/$(batchId)/students/$(existing().studentId)).data.email == userEmail()
-              && get(/databases/$(database)/documents/batches/$(batchId)/students/$(existing().studentId)).data.active == true
-              && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(existing().reviewId)).data.submissionLinkOpen == true
-              && incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'answerLabels', 'uploadedFiles', 'updatedAt']))
-          );
+          && isBatchAdmin(batchId);
         allow delete: if isValidId(batchId) && isValidId(submissionId) && isBatchAdmin(batchId);
       }
 
