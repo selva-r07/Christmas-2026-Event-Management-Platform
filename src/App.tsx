@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LayoutShell } from './components/LayoutShell';
@@ -90,11 +90,46 @@ function WorkspaceViewFallback() {
   );
 }
 
+const LINK_TOKEN_STORAGE_KEY = 'pemp_temporary_link_token';
+
 function WorkspaceRouter() {
-  const [linkToken, setLinkToken] = useState<string | null>(() =>
-    readTemporaryLinkTokenFromUrl()
-  );
+  // Mask the QR link token: capture it from the URL once, keep it only in
+  // this tab's session storage (survives refresh, gone when the tab closes),
+  // then scrub it from the address bar so it cannot be casually copied or
+  // shoulder-surfed. The token itself is a 28-char random secret, and every
+  // action still requires a verified Google sign-in matching an active
+  // student record, enforced server-side by Firestore rules.
+  const [linkToken, setLinkToken] = useState<string | null>(() => {
+    const fromUrl = readTemporaryLinkTokenFromUrl();
+    if (fromUrl) {
+      try {
+        window.sessionStorage.setItem(LINK_TOKEN_STORAGE_KEY, fromUrl);
+      } catch {
+        // ignore storage error
+      }
+      return fromUrl;
+    }
+    try {
+      return window.sessionStorage.getItem(LINK_TOKEN_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
   const { authLoading, authRole, activeWorkspaceRole, activeView } = usePortal();
+
+  useEffect(() => {
+    if (linkToken === null) return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('link') || url.searchParams.has('qr')) {
+        url.searchParams.delete('link');
+        url.searchParams.delete('qr');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore history error
+    }
+  }, [linkToken]);
 
   if (linkToken !== null) {
     return (
@@ -104,6 +139,7 @@ function WorkspaceRouter() {
           token={linkToken}
           onExit={() => {
             try {
+              window.sessionStorage.removeItem(LINK_TOKEN_STORAGE_KEY);
               const url = new URL(window.location.href);
               url.searchParams.delete('link');
               url.searchParams.delete('qr');
