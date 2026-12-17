@@ -9,7 +9,7 @@ import {
   StudentResultRow,
 } from '../types/portal';
 import { displayRegNo } from './regNo';
-import { formatScore } from './scoring';
+import { formatScore, getAttendanceStatus } from './scoring';
 
 function safeExcelText(value: string): string {
   const str = String(value ?? '');
@@ -47,7 +47,11 @@ export function exportFilteredResultsExcel(params: {
       'College Email': safeExcelText(row.student.email),
       'Project Title': safeExcelText(row.student.projectTitle || '—'),
       'Project Domain': safeExcelText(row.student.projectDomain || '—'),
-      'Submission Status': row.submission ? 'Submitted' : 'Pending',
+      'Submission Status': getAttendanceStatus(
+        Boolean(row.submission),
+        batch.evaluationOpen === true ||
+          rows.some((r) => Object.values(r.evaluationsByFaculty).some(Boolean))
+      ),
       Docs: docs.length,
       'Submitted Files': safeExcelText(
         docs.length > 0 ? docs.map((d) => d.fileName).join(', ') : '—'
@@ -143,7 +147,11 @@ export function exportFilteredResultsPdf(params: {
       displayRegNo(row.student.regNo),
       row.student.name,
       row.student.projectTitle || '—',
-      row.submission ? 'Submitted' : 'Pending',
+      getAttendanceStatus(
+        Boolean(row.submission),
+        batch.evaluationOpen === true ||
+          rows.some((r) => Object.values(r.evaluationsByFaculty).some(Boolean))
+      ),
       String(docsCount),
       ...activeFaculty.map((f) => {
         const ev = row.evaluationsByFaculty[f.id];

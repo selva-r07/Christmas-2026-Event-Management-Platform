@@ -23,6 +23,7 @@ import {
   buildCumulativeResultRows,
   buildStudentResultRows,
   formatScore,
+  getAttendanceStatus,
 } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
 
@@ -44,7 +45,9 @@ export function ResultsTableView() {
 
   const [viewMode, setViewMode] = useState<'single' | 'cumulative'>('single');
   const [search, setSearch] = useState('');
-  const [submissionFilter, setSubmissionFilter] = useState<'all' | 'submitted' | 'pending'>('all');
+  const [submissionFilter, setSubmissionFilter] = useState<
+    'all' | 'submitted' | 'pending' | 'absent'
+  >('all');
   const [gradingFilter, setGradingFilter] = useState<
     'all' | 'fully_graded' | 'partially_graded' | 'ungraded'
   >('all');
@@ -177,6 +180,16 @@ export function ResultsTableView() {
     return { questions, rows, combinedTotal, gradedTotal, combinedAvg };
   }, [activeFaculty, allRows, selectedReview]);
 
+  // Evaluation has "started" for attendance purposes when the admin turned
+  // the batch evaluation gate ON, or any evaluation record exists for the
+  // selected review. Students with no submission then read as Absent.
+  const evaluationStarted = useMemo(
+    () =>
+      activeBatch?.evaluationOpen === true ||
+      (selectedReview ? evaluations.some((e) => e.reviewId === selectedReview.id) : false),
+    [activeBatch, evaluations, selectedReview]
+  );
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const minScore = minAvg.trim() !== '' ? Number(minAvg) : null;
@@ -184,8 +197,10 @@ export function ResultsTableView() {
     const totalActiveFac = activeFaculty.length;
 
     return allRows.filter((row) => {
-      if (submissionFilter === 'submitted' && !row.submission) return false;
-      if (submissionFilter === 'pending' && row.submission) return false;
+      const attendance = getAttendanceStatus(Boolean(row.submission), evaluationStarted);
+      if (submissionFilter === 'submitted' && attendance !== 'Present') return false;
+      if (submissionFilter === 'absent' && attendance !== 'Absent') return false;
+      if (submissionFilter === 'pending' && attendance !== 'Pending') return false;
 
       if (gradingFilter === 'fully_graded') {
         if (totalActiveFac === 0 || row.submittedCount < totalActiveFac) return false;
@@ -232,6 +247,7 @@ export function ResultsTableView() {
   }, [
     activeFaculty.length,
     allRows,
+    evaluationStarted,
     facultyFilter,
     gradingFilter,
     maxAvg,
@@ -611,13 +627,16 @@ export function ResultsTableView() {
               <select
                 value={submissionFilter}
                 onChange={(e) =>
-                  setSubmissionFilter(e.target.value as 'all' | 'submitted' | 'pending')
+                  setSubmissionFilter(
+                    e.target.value as 'all' | 'submitted' | 'pending' | 'absent'
+                  )
                 }
                 className="rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13px] text-on-surface"
               >
                 <option value="all">All Submissions</option>
-                <option value="submitted">Form Submitted</option>
-                <option value="pending">Form Pending</option>
+                <option value="submitted">Present (Submitted)</option>
+                <option value="absent">Absent</option>
+                <option value="pending">Pending</option>
               </select>
 
               <select
@@ -830,12 +849,16 @@ export function ResultsTableView() {
                               <td className="py-2.5 px-3 whitespace-nowrap">
                                 <span
                                   className={
-                                    row.submission
-                                      ? 'text-success font-medium'
-                                      : 'text-text-secondary'
+                                    getAttendanceStatus(Boolean(row.submission), evaluationStarted) ===
+                                    'Present'
+                                      ? 'text-success font-semibold'
+                                      : getAttendanceStatus(Boolean(row.submission), evaluationStarted) ===
+                                          'Absent'
+                                        ? 'text-danger font-semibold'
+                                        : 'text-text-secondary'
                                   }
                                 >
-                                  {row.submission ? 'Submitted' : 'Pending'}
+                                  {getAttendanceStatus(Boolean(row.submission), evaluationStarted)}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 whitespace-nowrap">

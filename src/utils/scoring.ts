@@ -67,6 +67,21 @@ export function formatSubmissionTime(value: unknown): string {
   });
 }
 
+export type AttendanceStatus = 'Present' | 'Absent' | 'Pending';
+
+/**
+ * Attendance-style outcome for one student in one review:
+ * Present = submitted the review form; Absent = evaluation has started and
+ * no submission exists; otherwise Pending (still awaiting submission).
+ */
+export function getAttendanceStatus(
+  hasSubmission: boolean,
+  evaluationStarted: boolean
+): AttendanceStatus {
+  if (hasSubmission) return 'Present';
+  return evaluationStarted ? 'Absent' : 'Pending';
+}
+
 export function sanitizeFirestoreId(raw: string): string {
   const cleaned = raw
     .trim()

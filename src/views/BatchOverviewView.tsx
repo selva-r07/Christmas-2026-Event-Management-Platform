@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatedBackButton } from '../components/ui/animated-back-button';
+import { AppleModal } from '../components/AppleModal';
 import { usePortal } from '../context/PortalContext';
 import { MAX_FACULTY_SLOTS } from '../data/defaults';
 import { formatFirebaseError } from '../firebase';
@@ -35,6 +36,7 @@ export function BatchOverviewView() {
 
   const [evalBusy, setEvalBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [evalConfirmOpen, setEvalConfirmOpen] = useState(false);
 
   const subCountByReview = useMemo(() => {
     const map = new Map<string, number>();
@@ -65,18 +67,38 @@ export function BatchOverviewView() {
   }
 
   const registeredCount = students.filter((s) => s.registrationStatus === 'Registered').length;
+  const unregisteredStudents = students.filter((s) => s.registrationStatus !== 'Registered');
   const submittedEvalCount = evaluations.filter((e) => e.status === 'Submitted').length;
 
-  const handleToggleEval = async () => {
+  const runToggleEval = async () => {
     if (evalBusy) return;
+    const turningOn = !activeBatch.evaluationOpen;
     setEvalBusy(true);
     try {
-      await toggleBatchEvaluationOpen(activeBatch.id, !activeBatch.evaluationOpen);
+      await toggleBatchEvaluationOpen(activeBatch.id, turningOn);
+      if (turningOn && unregisteredStudents.length > 0) {
+        showToast(
+          `${unregisteredStudents.length} unregistered student(s) will be shown as Absent in Results.`,
+          'warning'
+        );
+      }
     } catch (err) {
       showToast(formatFirebaseError(err, 'Failed to update evaluation gate.'), 'warning');
     } finally {
       setEvalBusy(false);
     }
+  };
+
+  const handleToggleEval = async () => {
+    if (evalBusy) return;
+    // Safety check: starting evaluation while students are still
+    // unregistered asks for explicit admin confirmation first - those
+    // students will be marked Absent in Results (attendance-style).
+    if (!activeBatch.evaluationOpen && unregisteredStudents.length > 0) {
+      setEvalConfirmOpen(true);
+      return;
+    }
+    await runToggleEval();
   };
 
   const handleToggleSession = async () => {
@@ -380,6 +402,74 @@ export function BatchOverviewView() {
           </div>
         )}
       </section>
+
+      {/* Evaluation-start safety check: unregistered students notice */}
+      <AppleModal
+        open={evalConfirmOpen}
+        onClose={() => setEvalConfirmOpen(false)}
+        labelledBy="eval-start-confirm-title"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
+            <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-warning/15 border border-warning/30">
+              <AlertTriangle className="w-5 h-5 text-warning" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="eval-start-confirm-title" className="text-[18px] font-semibold text-on-surface">
+                Start Evaluation?
+              </h2>
+              <p className="text-[13px] text-text-secondary mt-0.5">
+                {unregisteredStudents.length} of {students.length} students are not registered
+                yet.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 text-[13.5px] text-text-secondary">
+            <p>
+              Not registered yet:{' '}
+              <span className="text-on-surface font-medium">
+                {unregisteredStudents
+                  .slice(0, 5)
+                  .map((s) => s.name)
+                  .join(', ')}
+                {unregisteredStudents.length > 5
+                  ? ` and ${unregisteredStudents.length - 5} more`
+                  : ''}
+              </span>
+            </p>
+            <p>
+              If you start evaluation now, students without a submission will be shown as{' '}
+              <strong className="text-danger">Absent</strong> in Results for the reviews, like an
+              attendance register. You can turn evaluation OFF again later and register them in
+              the meantime.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={evalBusy}
+              onClick={() => setEvalConfirmOpen(false)}
+              className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={evalBusy}
+              onClick={() => {
+                setEvalConfirmOpen(false);
+                void runToggleEval();
+              }}
+              className="apple-btn-primary min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+            >
+              {evalBusy && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+              <span>Start Anyway — Mark Absent</span>
+            </button>
+          </div>
+        </div>
+      </AppleModal>
     </div>
   );
 }

@@ -49,6 +49,7 @@ import {
 import { downloadStoredDocument, uploadReviewDocumentToServer } from '../utils/storageClient';
 import { displayRegNo } from '../utils/regNo';
 import { formatSubmissionTime } from '../utils/scoring';
+import { useToast } from '../context/PortalContext';
 import {
   buildPriorEntries,
   extractProjectMetadataFromAnswers,
@@ -128,6 +129,8 @@ export function TemporaryStudentIntakeView({
   const [authBusy, setAuthBusy] = useState(false);
   const [submitBusy, setSubmitBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showCloseNotice, setShowCloseNotice] = useState(false);
+  const { showToast } = useToast();
 
   // First-time onboarding editable fields (Name & RegNo are locked)
   const [mobile, setMobile] = useState('');
@@ -320,6 +323,19 @@ export function TemporaryStudentIntakeView({
       setAnswers({});
       setUploadedFiles([]);
 
+      // Combined registration-inside-review onboarding is ONLY for Review 0.
+      // For later reviews, an unregistered (Pending) student is directed to
+      // complete batch registration first instead of registering mid-review.
+      if (student.registrationStatus === 'Pending' && review.order > 0) {
+        setPhase({
+          kind: 'closed',
+          title: 'Registration Incomplete',
+          message:
+            'You have not completed batch registration yet, so this review is not available to you. Please complete registration first using the registration link, or contact the Department Admin.',
+        });
+        return;
+      }
+
       if (student.registrationStatus === 'Pending') {
         setMobile(student.mobile || '');
         setGuideName(initialGuide);
@@ -474,6 +490,7 @@ export function TemporaryStudentIntakeView({
           existingSubmission: phase.existingSubmission,
         });
       } else {
+        showToast('Registration saved successfully.', 'success');
         setPhase({
           kind: 'submitted',
           title: 'Batch Registration Recorded',
@@ -676,6 +693,7 @@ export function TemporaryStudentIntakeView({
         }
       }
 
+      showToast('Submitted successfully. Thank you!', 'success');
       setPhase({
         kind: 'submitted',
         title: `${phase.review.title} Submission Saved`,
@@ -1649,15 +1667,31 @@ export function TemporaryStudentIntakeView({
                 <span className="font-mono text-[#0A84FF]">{displayRegNo(phase.regNo)}</span>
               </div>
 
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={onExit}
-                  className="apple-btn-secondary min-h-[42px] px-4 rounded-[11px] text-[13.5px] font-medium"
-                >
-                  Return to Portal Home
-                </button>
-              </div>
+              {showCloseNotice ? (
+                <div className="rounded-[12px] bg-success/10 border border-success/30 px-4 py-3.5 text-[13.5px] text-success text-center">
+                  Thank you! Your response has been recorded successfully. You may now close
+                  this tab / browser.
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCloseNotice(true);
+                      try {
+                        window.close();
+                      } catch {
+                        // Browsers only close script-opened windows; the
+                        // notice above then tells the student to close manually.
+                      }
+                    }}
+                    className="apple-btn-primary min-h-[42px] px-5 rounded-[11px] text-[13.5px] font-semibold inline-flex items-center gap-2"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Close</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

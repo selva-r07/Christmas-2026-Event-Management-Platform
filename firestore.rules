@@ -554,7 +554,8 @@ service cloud.firestore {
               // above) and still Pending->Registered only (branch below).
               || (get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', '') != ''
                 && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', '')))
-                && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', ''))).data.submissionLinkOpen == true)
+                && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', ''))).data.submissionLinkOpen == true
+                && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', ''))).data.order == 0)
             )
             && incoming().id == existing().id
             && incoming().batchId == existing().batchId
