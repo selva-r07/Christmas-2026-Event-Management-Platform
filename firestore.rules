@@ -544,7 +544,18 @@ service cloud.firestore {
             && existing().email == userEmail()
             && existing().active == true
             && exists(/databases/$(database)/documents/batches/$(batchId))
-            && get(/databases/$(database)/documents/batches/$(batchId)).data.registrationLinkOpen == true
+            && (
+              get(/databases/$(database)/documents/batches/$(batchId)).data.registrationLinkOpen == true
+              // Combined one-go flow: a Pending student arriving via the
+              // Review QR completes registration inside the review flow
+              // (onboarding). Allow that save while the batch's active QR
+              // review accepts submissions, even if the standalone
+              // registration link is OFF. Still self-only (email match
+              // above) and still Pending->Registered only (branch below).
+              || (get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', '') != ''
+                && exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', '')))
+                && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(get(/databases/$(database)/documents/batches/$(batchId)).data.get('activeQrReviewId', ''))).data.submissionLinkOpen == true)
+            )
             && incoming().id == existing().id
             && incoming().batchId == existing().batchId
             && incoming().regNo == existing().regNo
