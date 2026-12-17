@@ -622,6 +622,20 @@ export function LayoutShell({ children }: LayoutShellProps) {
             }}
           >
             <div className="apple-glass apple-sheet-enter border-x-0 border-t-0 rounded-b-[22px] p-4 flex flex-col gap-3 max-h-[82dvh] overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold uppercase tracking-wide text-text-secondary">
+                  Menu
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                  title="Close menu"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition hover:bg-neutral-200 active:scale-95"
+                >
+                  <X className="h-5 w-5" strokeWidth={2.5} />
+                </button>
+              </div>
               {batches.length > 0 && (
                 <select
                   aria-label="Mobile batch selector"

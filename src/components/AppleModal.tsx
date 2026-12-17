@@ -127,9 +127,9 @@ export function AppleModal({
             onClick={() => onCloseRef.current()}
             aria-label="Close dialog"
             title="Close"
-            className="absolute -top-3 -right-3 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#1d1d20] text-white/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)] transition-colors hover:bg-[#2c2c30] hover:text-white"
+            className="absolute -top-3 -right-3 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white text-black shadow-[0_10px_28px_rgba(0,0,0,0.6)] transition hover:bg-neutral-200 active:scale-95"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" strokeWidth={2.5} />
           </button>
           <HaloCard
             interactive={false}
