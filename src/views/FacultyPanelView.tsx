@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Edit3,
   GraduationCap,
@@ -26,6 +27,7 @@ export function FacultyPanelView() {
   const {
     activeBatch,
     facultyList,
+    evaluations,
     saveFacultyProfile,
     deleteFacultyProfile,
     navigate,
@@ -42,6 +44,7 @@ export function FacultyPanelView() {
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingSlot, setDeletingSlot] = useState<FacultySlotId | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FacultyProfile | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   if (!activeBatch) {
@@ -115,17 +118,29 @@ export function FacultyPanelView() {
     }
   };
 
-  const handleDeleteFaculty = async (slotId: FacultySlotId) => {
-    if (deletingSlot) return;
-    setDeletingSlot(slotId);
+  const handleConfirmDeleteFaculty = async () => {
+    if (!deleteTarget || deletingSlot) return;
+    setDeletingSlot(deleteTarget.id);
     try {
-      await deleteFacultyProfile(activeBatch.id, slotId);
+      await deleteFacultyProfile(activeBatch.id, deleteTarget.id);
+      setDeleteTarget(null);
     } catch (err) {
       showToast(formatFirebaseError(err, 'Failed to remove staff evaluator.'), 'warning');
     } finally {
       setDeletingSlot(null);
     }
   };
+
+  // Marks this staff member has recorded in the currently loaded batch data
+  // (all reviews, all students). Deletion re-checks the database and removes
+  // every matching record, so the count below is the number at risk.
+  const deleteTargetEvalCount = deleteTarget
+    ? evaluations.filter(
+        (e) =>
+          e.facultyId === deleteTarget.id &&
+          e.facultyEmail.trim().toLowerCase() === deleteTarget.email.trim().toLowerCase()
+      ).length
+    : 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -211,9 +226,10 @@ export function FacultyPanelView() {
                   <button
                     type="button"
                     disabled={deletingSlot === fac.id}
-                    onClick={() => void handleDeleteFaculty(fac.id)}
+                    onClick={() => setDeleteTarget(fac)}
+                    title="Remove staff and all their marks"
                     className="p-2 rounded-[8px] text-text-secondary hover:text-danger hover:bg-white/[0.07] disabled:opacity-40"
-                    aria-label={`Remove ${fac.name}`}
+                    aria-label={`Remove ${fac.name} and all their marks`}
                   >
                     {deletingSlot === fac.id ? (
                       <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />
@@ -347,6 +363,77 @@ export function FacultyPanelView() {
             </button>
           </div>
         </form>
+      </AppleModal>
+
+      {/* Delete Staff + All Their Marks Confirmation */}
+      <AppleModal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingSlot) setDeleteTarget(null);
+        }}
+        labelledBy="delete-faculty-title"
+        rimVariant="destructive"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
+            <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-danger/15 border border-danger/30">
+              <AlertTriangle className="w-5 h-5 text-danger" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="delete-faculty-title" className="text-[18px] font-semibold text-on-surface">
+                Remove {deleteTarget?.name} ({deleteTarget?.id.toUpperCase()})?
+              </h2>
+              <p className="text-[12.5px] text-text-secondary font-mono truncate">
+                {deleteTarget?.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 text-[13.5px] text-text-secondary">
+            <p className="font-semibold text-on-surface">
+              This is a permanent decision and cannot be undone.
+            </p>
+            <ul className="flex flex-col gap-1.5 list-disc pl-5">
+              <li>
+                The staff profile is removed and this Google account can no longer sign in as
+                staff for {activeBatch.name}.
+              </li>
+              <li>
+                <strong className="text-on-surface">
+                  {deleteTargetEvalCount} evaluation record
+                  {deleteTargetEvalCount === 1 ? '' : 's'}
+                </strong>{' '}
+                entered by this staff member in this batch will be permanently deleted — for{' '}
+                <strong className="text-on-surface">every review and every student</strong>,
+                including submitted marks, drafts and remarks.
+              </li>
+              <li>
+                Student totals, averages and results will recalculate without this staff
+                member&rsquo;s marks.
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={Boolean(deletingSlot)}
+              onClick={() => setDeleteTarget(null)}
+              className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(deletingSlot)}
+              onClick={() => void handleConfirmDeleteFaculty()}
+              className="min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold bg-danger text-white inline-flex items-center gap-2 disabled:opacity-50"
+            >
+              {deletingSlot && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+              <span>{deletingSlot ? 'Deleting...' : 'Delete Staff + All Marks'}</span>
+            </button>
+          </div>
+        </div>
       </AppleModal>
     </div>
   );

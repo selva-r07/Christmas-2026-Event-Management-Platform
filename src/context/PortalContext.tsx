@@ -31,6 +31,8 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentChange,
+  type DocumentData,
 } from 'firebase/firestore';
 import {
   DEFAULT_FACULTY_DESIGNATION,
@@ -293,7 +295,7 @@ interface PortalContextValue {
       active: boolean;
     }
   ) => Promise<void>;
-  deleteFacultyProfile: (batchId: string, slotId: FacultySlotId) => Promise<void>;
+  deleteFacultyProfile: (batchId: string, slotId: FacultySlotId) => Promise<number>;
 
   // Evaluation Grading
   saveEvaluationDraft: (params: {
@@ -324,6 +326,29 @@ interface PortalContextValue {
 }
 
 const PortalContext = createContext<PortalContextValue | null>(null);
+
+/**
+ * Apply only the changed documents from a Firestore snapshot to the previous
+ * list. Unchanged documents keep their object identity, so a single-doc
+ * change (e.g. one staff member saving marks while five evaluate in parallel)
+ * no longer re-maps up to 1,500 documents or resets in-progress form state
+ * downstream. Returns `prev` untouched when nothing changed.
+ */
+function mergeSnapshotChanges<T extends { id: string }>(
+  prev: T[],
+  changes: readonly DocumentChange<DocumentData>[]
+): T[] {
+  if (changes.length === 0) return prev;
+  const byId = new Map<string, T>(prev.map((d) => [d.id, d]));
+  for (const change of changes) {
+    if (change.type === 'removed') {
+      byId.delete(change.doc.id);
+    } else {
+      byId.set(change.doc.id, change.doc.data() as T);
+    }
+  }
+  return [...byId.values()];
+}
 
 function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -420,6 +445,9 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
   const wasOfflineRef = useRef(false);
+  // Staff docs whose first-login UID link write has already been attempted
+  // this session (prevents duplicate writes while a snapshot is in flight).
+  const uidLinkAttemptsRef = useRef<Set<string>>(new Set());
   const [isAdminAccount, setIsAdminAccount] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string>(PRIMARY_ADMIN_EMAIL.toLowerCase());
   const [pendingAdminInviteEmail, setPendingAdminInviteEmail] = useState('');
@@ -607,6 +635,22 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
         // same document firestore.rules checks for every admin permission.
         const bootstrapAdminEmail = PRIMARY_ADMIN_EMAIL.trim().toLowerCase();
         const accessRef = doc(db, 'adminSettings', 'access');
+        // Start the staff-batch lookup immediately, in parallel with the admin
+        // access read below. Staff accounts cannot read adminSettings/access
+        // (security rules deny it), so serializing this behind that doomed
+        // read added a full network round-trip to every first staff login -
+        // painful on slow connections. If the access read proves this user is
+        // the admin, the staff result is simply discarded.
+        const staffBatchesPromise = email
+          ? getDocs(
+              query(
+                collection(db, 'batches'),
+                where('staffEmails', 'array-contains', email),
+                where('adminSessionActive', '==', true),
+                limit(25)
+              )
+            ).catch(() => null)
+          : Promise.resolve(null);
         let currentAdminEmail = bootstrapAdminEmail;
         let pendingInviteEmail = '';
         let adminAccessResolved = false;
@@ -767,22 +811,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
 
         // Otherwise resolve Staff role scoped to batches where this email is listed
         // AND the batch's owning Admin is currently signed in active (adminSessionActive === true)
-        let assignedBatches: Batch[] = [];
-        if (email) {
-          try {
-            const staffBatchesSnap = await getDocs(
-              query(
-                collection(db, 'batches'),
-                where('staffEmails', 'array-contains', email),
-                where('adminSessionActive', '==', true),
-                limit(25)
-              )
-            );
-            assignedBatches = staffBatchesSnap.docs.map((d) => d.data() as Batch);
-          } catch {
-            assignedBatches = [];
-          }
-        }
+        const staffBatchesSnap = await staffBatchesPromise;
+        const assignedBatches: Batch[] = staffBatchesSnap
+          ? staffBatchesSnap.docs.map((d) => d.data() as Batch)
+          : [];
 
         const activeAdminBatches = assignedBatches.filter(
           (b) => b.adminSessionActive === true
@@ -817,12 +849,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
         if (activeAdminBatches.length > 0) {
           setWorkspaceRoleOverride('faculty');
           setActiveView('faculty-dashboard');
-          await writeAuditLog(
-            'sign_in',
-            activeAdminBatches[0].id,
-            'Staff signed in via Google',
-            email
-          );
+          // Intentionally no audit-log write here: firestore.rules only allow
+          // admins to create auditLogs, so a staff sign-in audit write always
+          // failed - and awaiting it delayed first staff login by a full
+          // (doomed) network round-trip on slow connections.
         }
       } catch (err) {
         console.error('Role resolution error:', err);
@@ -839,8 +869,8 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
   // Renew a short-lived admin-active lease while the current admin is signed in.
   // If the tab/browser crashes, staff authorization naturally expires after ~3.5m.
   useEffect(() => {
-    if (!firebaseUser || !isAdminAccount || !roleChecked) return;
-    const email = (firebaseUser.email ?? '').trim().toLowerCase();
+    if (!isAdminAccount || !roleChecked) return;
+    const email = (auth.currentUser?.email ?? '').trim().toLowerCase();
     const renewLease = async () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
@@ -865,14 +895,14 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onOnline);
     };
-  }, [firebaseUser, isAdminAccount, roleChecked]);
+  }, [isAdminAccount, roleChecked]);
 
   // Keep the single-admin access document live. If admin access is transferred
   // to another Google account, the previous admin's open session is locked out
   // immediately (firestore.rules already reject their writes at the same time).
   useEffect(() => {
-    if (!firebaseUser) return;
-    const email = (firebaseUser.email ?? '').trim().toLowerCase();
+    if (!auth.currentUser) return;
+    const email = (auth.currentUser.email ?? '').trim().toLowerCase();
     const unsub = onSnapshot(
       doc(db, 'adminSettings', 'access'),
       (snap) => {
@@ -917,7 +947,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       }
     );
     return unsub;
-  }, [firebaseUser, isAdminAccount]);
+  }, [firebaseUser?.uid, isAdminAccount]);
 
   const sendAdminInvite: PortalContextValue['sendAdminInvite'] = useCallback(
     async (rawEmail) => {
@@ -999,10 +1029,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
 
   // Root listeners for authenticated Admin / Staff
   useEffect(() => {
-    if (!authReady || !firebaseUser || !roleChecked) return;
+    if (!authReady || !auth.currentUser || !roleChecked) return;
     if (authRole !== 'admin' && authRole !== 'faculty') return;
 
-    const email = (firebaseUser.email ?? '').trim().toLowerCase();
+    const email = (auth.currentUser.email ?? '').trim().toLowerCase();
     setBatchesLoading(true);
 
     const batchesQuery = isAdminAccount
@@ -1060,7 +1090,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       unsubLinks();
       unsubAudit();
     };
-  }, [authReady, firebaseUser, roleChecked, authRole, isAdminAccount, reportListenerError]);
+  }, [authReady, roleChecked, authRole, isAdminAccount, reportListenerError]);
 
   // Auto-select first active batch for Staff if none selected
   useEffect(() => {
@@ -1074,7 +1104,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
 
   // Active batch subcollection listeners (Batch -> Staff / Students / Reviews / Submissions / Evaluations)
   useEffect(() => {
-    if (!authReady || !firebaseUser || !activeBatchId) {
+    if (!authReady || !auth.currentUser || !activeBatchId) {
       setFacultyList([]);
       setStudents([]);
       setReviews([]);
@@ -1085,7 +1115,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     if (authRole !== 'admin' && authRole !== 'faculty') return;
 
     setBatchDataLoading(true);
-    const email = (firebaseUser.email ?? '').trim().toLowerCase();
+    const email = (auth.currentUser.email ?? '').trim().toLowerCase();
 
     const staffQuery = isAdminAccount
       ? query(collection(db, 'batches', activeBatchId, 'staff'), limit(7))
@@ -1103,12 +1133,20 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
           .sort((a, b) => a.id.localeCompare(b.id));
         setFacultyList(list);
 
-        // Link staff UID on first login if missing
-        if (!isAdminAccount && list[0] && !list[0].uid) {
-          void updateDoc(doc(db, 'batches', activeBatchId, 'staff', list[0].id), {
-            uid: firebaseUser.uid,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
+        // Link staff UID on first login if missing. Attempt only once per
+        // staff doc per session: repeated snapshot emissions while the write
+        // is still in flight (slow connection) must not queue duplicates.
+        if (!isAdminAccount && list[0] && !list[0].uid && auth.currentUser) {
+          const linkKey = `${activeBatchId}:${list[0].id}`;
+          if (!uidLinkAttemptsRef.current.has(linkKey)) {
+            uidLinkAttemptsRef.current.add(linkKey);
+            void updateDoc(doc(db, 'batches', activeBatchId, 'staff', list[0].id), {
+              uid: auth.currentUser.uid,
+              updatedAt: serverTimestamp(),
+            }).catch(() => {
+              uidLinkAttemptsRef.current.delete(linkKey);
+            });
+          }
         }
       },
       (err) => reportListenerError(err, `batches/${activeBatchId}/staff`)
@@ -1117,10 +1155,14 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     const unsubStudents = onSnapshot(
       query(collection(db, 'batches', activeBatchId, 'students'), limit(500)),
       (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as Student)
-          .sort((a, b) => a.regNo.localeCompare(b.regNo, undefined, { numeric: true }));
-        setStudents(list);
+        // Merge only changed docs (keeps lag low when many staff are active):
+        // unchanged students retain identity and no full re-map occurs.
+        setStudents((prev) => {
+          const merged = mergeSnapshotChanges<Student>(prev, snap.docChanges());
+          return merged === prev
+            ? prev
+            : merged.sort((a, b) => a.regNo.localeCompare(b.regNo, undefined, { numeric: true }));
+        });
         setBatchDataLoading(false);
       },
       (err) => {
@@ -1132,7 +1174,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     const unsubReviews = onSnapshot(
       query(collection(db, 'batches', activeBatchId, 'reviews'), orderBy('order', 'asc'), limit(100)),
       (snap) => {
-        setReviews(snap.docs.map((d) => d.data() as Review));
+        setReviews((prev) => {
+          const merged = mergeSnapshotChanges<Review>(prev, snap.docChanges());
+          return merged === prev ? prev : merged.sort((a, b) => a.order - b.order);
+        });
       },
       (err) => reportListenerError(err, `batches/${activeBatchId}/reviews`)
     );
@@ -1140,7 +1185,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     const unsubSubmissions = onSnapshot(
       query(collection(db, 'batches', activeBatchId, 'submissions'), limit(1000)),
       (snap) => {
-        setSubmissions(snap.docs.map((d) => d.data() as ReviewSubmission));
+        setSubmissions((prev) => mergeSnapshotChanges<ReviewSubmission>(prev, snap.docChanges()));
       },
       (err) => reportListenerError(err, `batches/${activeBatchId}/submissions`)
     );
@@ -1156,7 +1201,13 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     const unsubEvaluations = onSnapshot(
       evalQuery,
       (snap) => {
-        setEvaluations(snap.docs.map((d) => d.data() as FacultyEvaluation));
+        // Incremental merge: when five staff evaluate in parallel, each save
+        // merges one document here instead of re-mapping the whole
+        // collection, and untouched evaluations keep object identity (so
+        // open grading forms are not reset by a colleague's save).
+        setEvaluations((prev) =>
+          mergeSnapshotChanges<FacultyEvaluation>(prev, snap.docChanges())
+        );
       },
       (err) => reportListenerError(err, `batches/${activeBatchId}/evaluations`)
     );
@@ -1168,7 +1219,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       unsubSubmissions();
       unsubEvaluations();
     };
-  }, [authReady, firebaseUser, activeBatchId, authRole, isAdminAccount, reportListenerError]);
+  }, [authReady, firebaseUser?.uid, activeBatchId, authRole, isAdminAccount, reportListenerError]);
 
   // Keep selectedReviewId valid when switching batches
   useEffect(() => {
@@ -2311,27 +2362,66 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       const hasTokenDoc = Boolean(batchToken && linkTokens.some((t) => t.token === batchToken));
 
       try {
-        const wb = writeBatch(db);
-        wb.delete(doc(db, 'batches', batchId, 'staff', slotId));
-        wb.update(doc(db, 'batches', batchId), {
-          staffEmails,
-          activeGuideNames,
-          updatedAt: serverTimestamp(),
-        });
-        if (hasTokenDoc && batchToken) {
-          wb.update(doc(db, 'linkTokens', batchToken), {
-            guideNames: activeGuideNames,
-            updatedAt: serverTimestamp(),
-          });
+        // Cascade: every evaluation this staff member recorded in this batch -
+        // across all reviews and all students, drafts and submitted marks -
+        // is permanently deleted together with the staff profile. The slot
+        // email is matched as well so a future holder of the same slot is
+        // never affected by an earlier deletion.
+        const targetEmail = target?.email.trim().toLowerCase() || '';
+        const evalSnap = await getDocs(
+          query(
+            collection(db, 'batches', batchId, 'evaluations'),
+            where('facultyId', '==', slotId)
+          )
+        );
+        const evaluationRefs = evalSnap.docs
+          .filter((d) => {
+            if (!targetEmail) return true;
+            const data = d.data() as FacultyEvaluation;
+            return (data.facultyEmail || '').trim().toLowerCase() === targetEmail;
+          })
+          .map((d) => d.ref);
+
+        // Firestore batches cap at 500 operations: chunk the cascade,
+        // riding the staff/batch/token updates in the first chunk.
+        const CHUNK = 400;
+        let isFirstChunk = true;
+        for (let i = 0; i < evaluationRefs.length || isFirstChunk; i += CHUNK) {
+          const wb = writeBatch(db);
+          evaluationRefs.slice(i, i + CHUNK).forEach((ref) => wb.delete(ref));
+          if (isFirstChunk) {
+            wb.delete(doc(db, 'batches', batchId, 'staff', slotId));
+            wb.update(doc(db, 'batches', batchId), {
+              staffEmails,
+              activeGuideNames,
+              updatedAt: serverTimestamp(),
+            });
+            if (hasTokenDoc && batchToken) {
+              wb.update(doc(db, 'linkTokens', batchToken), {
+                guideNames: activeGuideNames,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            isFirstChunk = false;
+          }
+          await wb.commit();
+          if (evaluationRefs.length === 0) break;
         }
-        await wb.commit();
+
+        const deletedCount = evaluationRefs.length;
         await writeAuditLog(
           'manage_faculty',
           batchId,
-          'Removed batch staff profile',
-          target ? `${target.name} · ${target.email}` : slotId
+          'Removed batch staff profile and all their evaluation marks',
+          `${target ? `${target.name} · ${target.email}` : slotId} · deleted ${deletedCount} evaluation record(s) across all reviews/students`
         );
-        showToast('Staff profile removed from batch', 'info');
+        showToast(
+          deletedCount > 0
+            ? `Staff removed. ${deletedCount} evaluation mark${deletedCount === 1 ? '' : 's'} permanently deleted.`
+            : 'Staff profile removed from batch',
+          'info'
+        );
+        return deletedCount;
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `batches/${batchId}/staff/${slotId}`);
       }
@@ -2397,12 +2487,17 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
             submittedAt: status === 'Submitted' ? serverTimestamp() : null,
           });
         }
-        await writeAuditLog(
-          status === 'Submitted' ? 'submit_evaluation' : 'save_evaluation_draft',
-          params.batchId,
-          `${status} evaluation for ${params.studentId}`,
-          `${review.title} · ${totalMarks}/${maxMarks}`
-        );
+        // Fire-and-forget, and admin-only: auditLogs creation is admin-only in
+        // firestore.rules, so awaiting a staff audit write added a doomed
+        // round-trip to every single save on slow connections.
+        if (isAdminAccount) {
+          void writeAuditLog(
+            status === 'Submitted' ? 'submit_evaluation' : 'save_evaluation_draft',
+            params.batchId,
+            `${status} evaluation for ${params.studentId}`,
+            `${review.title} · ${totalMarks}/${maxMarks}`
+          );
+        }
         showToast(
           status === 'Submitted' ? 'Evaluation submitted' : 'Draft saved',
           'success'
