@@ -3,27 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LOYOLA PEMP · Project Evaluation Management Portal</title>
+    <meta name="theme-color" content="#040d0a" />
+    <title>Christmas 2026 · Event Management & Judging Platform</title>
     <meta
       name="description"
-      content="LOYOLA PEMP — Project Evaluation Management Portal for the Department of Data Science, Loyola College, Chennai."
+      content="Christmas 2026 Event Management, Registration, Independent Judging, Offline Sync, and Live Projector Results Platform."
     />
-    <meta property="og:title" content="LOYOLA PEMP · Project Evaluation Management Portal" />
-    <meta
-      property="og:description"
-      content="LOYOLA PEMP — Project Evaluation Management Portal for the Department of Data Science, Loyola College, Chennai."
-    />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" href="/favicon.ico" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@300;400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body class="bg-background text-on-background font-body antialiased selection:bg-primary/30 selection:text-on-surface">
+  <body class="bg-background text-on-background font-body antialiased selection:bg-gold/30 selection:text-on-surface">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>

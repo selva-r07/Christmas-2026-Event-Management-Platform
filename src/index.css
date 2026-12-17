@@ -1,553 +1,61 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
-@custom-variant fine-hover (@media (hover: hover) and (pointer: fine));
-
-:root {
-  --card: #161618;
-  --muted: #27272a;
-}
 
 @theme {
-  --color-background: #000000;
-  --color-on-background: #F5F5F7;
-  --color-surface: #1C1C1E;
-  --color-on-surface: #F5F5F7;
-  --color-surface-secondary: #2C2C2E;
-  --color-on-surface-secondary: #F5F5F7;
-  --color-surface-elevated: #3A3A3C;
-  --color-on-surface-elevated: #F5F5F7;
-  --color-text-secondary: #98989D;
-  --color-outline: #38383A;
+  --color-background: #040d0a;
+  --color-on-background: #f2f5f3;
+  --color-surface: #0a1914;
+  --color-on-surface: #f2f5f3;
+  --color-surface-secondary: #10241d;
+  --color-surface-elevated: #163027;
+  --color-text-secondary: #9fb0a8;
+  --color-outline: rgba(212, 175, 55, 0.22);
 
-  --color-card: #161618;
-  --color-foreground: #F5F5F7;
-  --color-muted: #27272A;
-  --color-muted-foreground: #98989D;
-  --color-border: rgba(255, 255, 255, 0.12);
-  --color-ring: #0A84FF;
+  --color-emerald-glow: #10b981;
+  --color-emerald-deep: #064e3b;
+  --color-gold: #d4af37;
+  --color-gold-soft: #f3d98b;
+  --color-silver: #cfd6da;
 
-  --color-primary: #0A84FF;
-  --color-primary-fill: #007AFF;
-  --color-on-primary: #FFFFFF;
-  --color-primary-muted: #0A2A4A;
-  --color-on-primary-muted: #64D2FF;
+  --color-primary: #10b981;
+  --color-primary-fill: #059669;
+  --color-on-primary: #03120d;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
 
-  --color-success: #30D158;
-  --color-on-success: #000000;
-  --color-success-muted: #0D2E18;
-  --color-on-success-muted: #30D158;
-
-  --color-warning: #FF9F0A;
-  --color-on-warning: #000000;
-  --color-warning-muted: #332004;
-  --color-on-warning-muted: #FF9F0A;
-
-  --color-danger: #FF453A;
-  --color-on-danger: #FFFFFF;
-  --color-danger-muted: #360E0C;
-  --color-on-danger-muted: #FF453A;
-
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", sans-serif;
-  --font-headline: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", sans-serif;
-  --font-title: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
-  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
-  --font-label: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", sans-serif;
-  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
-
-  --spacing-gutter-xs: 4px;
-  --spacing-gutter-sm: 8px;
-  --spacing-gutter-md: 16px;
-  --spacing-gutter-lg: 24px;
-  --spacing-gutter-xl: 32px;
-  --spacing-section: 40px;
+  --font-display: "Cinzel", Georgia, serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @layer base {
   html {
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
-  }
-
-  select option {
-    background-color: #1C1C1E;
-    color: #F5F5F7;
   }
 
   body {
-    background-color: #000000;
-    color: #F5F5F7;
+    background: radial-gradient(circle at 20% 0%, #0b261d 0%, #040d0a 52%, #020806 100%);
+    color: var(--color-on-background);
     font-family: var(--font-body);
-    letter-spacing: 0.005em;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid #0A84FF;
-    outline-offset: 2px;
-  }
-
-  /* Apple-style subtle range slider */
-  input[type="range"].apple-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    height: 6px;
-    border-radius: 9999px;
-    outline: none;
-    cursor: pointer;
-  }
-
-  input[type="range"].apple-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 9999px;
-    background: #FFFFFF;
-    border: 0.5px solid rgba(0, 0, 0, 0.18);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 1px rgba(0, 0, 0, 0.35);
-    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  input[type="range"].apple-slider::-webkit-slider-thumb:hover {
-    transform: scale(1.1);
-  }
-
-  input[type="range"].apple-slider:disabled::-webkit-slider-thumb {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  input[type="range"].apple-slider::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
-    border-radius: 9999px;
-    background: #FFFFFF;
-    border: 0.5px solid rgba(0, 0, 0, 0.18);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  }
-
-  input[type="number"].no-spinner::-webkit-inner-spin-button,
-  input[type="number"].no-spinner::-webkit-outer-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-  input[type="number"].no-spinner {
-    -moz-appearance: textfield;
-  }
-
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
-    border-radius: 9999px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.24);
+    min-height: 100vh;
   }
 }
 
-.apple-card {
-  background: rgba(28, 28, 30, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  box-shadow:
-    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.12),
-    0 1px 2px rgba(0, 0, 0, 0.32);
+.festive-card {
+  background: linear-gradient(155deg, rgba(16, 36, 29, 0.88), rgba(7, 20, 15, 0.94));
+  border: 1px solid rgba(212, 175, 55, 0.2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
 }
 
-.apple-surface-inset {
-  background: rgba(44, 44, 46, 0.52);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+.festive-gold-border {
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 0 24px rgba(212, 175, 55, 0.12);
 }
 
-.apple-glass {
-  background: rgba(28, 28, 30, 0.76);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow:
-    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.2),
-    0 18px 44px rgba(0, 0, 0, 0.54);
-}
-
-.apple-chrome-bar {
-  background: rgba(22, 22, 24, 0.78);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-}
-
-@keyframes appleSheetIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.apple-sheet-enter {
-  animation: appleSheetIn 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* Staggered entrance for marking-criterion cards (delay set inline per card) */
-@keyframes criterionCardIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.criterion-card-enter {
-  animation: criterionCardIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .criterion-card-enter {
-    animation: none;
-  }
-}
-
-/* Halo running glow (same design language as HaloPolishedNotification):
-   a multi-colour conic ring rotating around turn-on gate buttons while the
-   process is running (busy) or the gate is ON, with a soft blurred glow. */
-@property --halo-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes haloSpin {
-  to {
-    --halo-angle: 360deg;
-  }
-}
-
-.halo-btn-running {
-  position: relative;
-  isolation: isolate;
-}
-
-.halo-btn-running::before {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  padding: 2px;
-  background: conic-gradient(
-    from var(--halo-angle),
-    #0a84ff,
-    #bf5af2,
-    #ff375f,
-    #ff9500,
-    #30d158,
-    #0a84ff
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: haloSpin 2.4s linear infinite;
-  pointer-events: none;
-}
-
-.halo-btn-running::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  background: conic-gradient(
-    from var(--halo-angle),
-    rgba(10, 132, 255, 0.55),
-    rgba(191, 90, 242, 0.55),
-    rgba(255, 55, 95, 0.5),
-    rgba(255, 149, 0, 0.5),
-    rgba(48, 209, 88, 0.5),
-    rgba(10, 132, 255, 0.55)
-  );
-  filter: blur(9px);
-  opacity: 0.75;
-  animation: haloSpin 2.4s linear infinite;
-  pointer-events: none;
-  z-index: -1;
-}
-
-/* Flowing hover effect for cards: gentle lift, blue border/shadow wash and
-   a light line sweeping along the top edge. */
-.card-flow {
-  position: relative;
-  transition:
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.35s ease,
-    box-shadow 0.35s ease;
-}
-
-.card-flow:hover {
-  transform: translateY(-3px);
-  border-color: rgba(10, 132, 255, 0.45) !important;
-  box-shadow:
-    0 16px 44px rgba(10, 132, 255, 0.18),
-    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.14);
-}
-
-.card-flow::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 1px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, transparent, rgba(10, 132, 255, 0.75), transparent);
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  pointer-events: none;
-}
-
-.card-flow:hover::after {
-  opacity: 1;
-}
-
-/* Small badge hover glow */
-.badge-glow {
-  transition:
-    filter 0.25s ease,
-    text-shadow 0.25s ease;
-}
-
-.badge-glow:hover {
-  filter: drop-shadow(0 0 6px currentColor);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .halo-btn-running::before,
-  .halo-btn-running::after {
-    animation: none;
-  }
-  .card-flow {
-    transition: none;
-  }
-  .card-flow:hover {
-    transform: none;
-  }
-  .card-flow::after {
-    display: none;
-  }
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.apple-btn-primary {
-  background-color: #007AFF;
-  color: #FFFFFF;
-  box-shadow: inset 0 0.5px 0 0 rgba(255, 255, 255, 0.28);
-  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.apple-btn-primary:hover:not(:disabled) {
-  background-color: #0A84FF;
-}
-
-.apple-btn-primary:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.apple-btn-secondary {
-  background: rgba(44, 44, 46, 0.9);
-  color: #F5F5F7;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow: inset 0 0.5px 0 0 rgba(255, 255, 255, 0.08);
-  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.apple-btn-secondary:hover:not(:disabled) {
-  background: rgba(58, 58, 60, 0.96);
-}
-
-.apple-btn-secondary:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.kw-landing {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #0A0A0A;
-  color: #FFFFFF;
-}
-
-.kw-mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-weight: 300;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-
-.kw-hero-glyph {
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(0.24em);
-  transition:
-    opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity;
-}
-
-.kw-hero-glyph--visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kw-hero-glyph {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .apple-glass,
-  .apple-card,
-  .apple-chrome-bar {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    background: #1C1C1E;
-  }
-}
-
-@media print {
-  aside,
-  header,
-  nav,
-  .no-print {
-    display: none !important;
-  }
-
-  html,
-  body,
-  .print-reset {
-    width: 100% !important;
-    height: auto !important;
-    background: #ffffff !important;
-    color: #0f172a !important;
-    background-image: none !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  main {
-    padding: 0 !important;
-    margin: 0 !important;
-    max-width: 100% !important;
-  }
-
-  .print-card,
-  .apple-card,
-  .apple-glass {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-    box-shadow: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    border-radius: 6px !important;
-  }
-
-  @page {
-    size: A4 landscape;
-    margin: 9mm;
-  }
-
-  .all-teams-print-table {
-    width: 100% !important;
-    overflow: visible !important;
-    padding: 8px !important;
-    border-radius: 0 !important;
-  }
-
-  .all-teams-print-table > div {
-    overflow: visible !important;
-  }
-
-  .all-teams-print-table table {
-    width: 100% !important;
-    table-layout: auto !important;
-    border-collapse: collapse !important;
-    font-size: 7pt !important;
-    line-height: 1.25 !important;
-  }
-
-  .all-teams-print-table thead {
-    display: table-header-group;
-  }
-
-  .all-teams-print-table tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .all-teams-print-table th,
-  .all-teams-print-table td {
-    position: static !important;
-    left: auto !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-    padding: 3.5px 4px !important;
-    white-space: normal !important;
-    word-break: break-word !important;
-    vertical-align: middle !important;
-    max-width: none !important;
-  }
-
-  .all-teams-print-table td {
-    background: transparent !important;
-  }
-
-  .all-teams-print-table .truncate {
-    max-width: none !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-    white-space: normal !important;
-  }
-
-  .all-teams-print-table th {
-    background: #e2e8f0 !important;
-    color: #0f172a !important;
-    font-weight: 700 !important;
-    font-size: 6.5pt !important;
-  }
-
-  .all-teams-print-table tbody tr:nth-child(even) {
-    background: #f8fafc !important;
-  }
+.festive-emerald-glow {
+  box-shadow: 0 0 28px rgba(16, 185, 129, 0.18);
 }

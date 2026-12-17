@@ -2,8 +2,6 @@ import path from 'node:path';
 import express from 'express';
 import { createApp } from './api/index.ts';
 
-// Local development / `npm start` wrapper. The shared API lives in api/index.ts
-// so the Vercel serverless function can ship it as a single self-contained file.
 async function startServer() {
   const app = createApp();
   const isProduction =
@@ -26,7 +24,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
-    console.log(`Loyola PEM server running on http://0.0.0.0:${port}`);
+    console.log(`Christmas 2026 Platform server running on http://0.0.0.0:${port}`);
   });
 }
 
