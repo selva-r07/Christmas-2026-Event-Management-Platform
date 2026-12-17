@@ -78,7 +78,6 @@ import {
 } from '../utils/scoring';
 import { ImportedStudentDraft } from '../utils/studentImport';
 import { isValidRegNo, normalizeRegNo, REG_NO_ERROR } from '../utils/regNo';
-import { deleteReviewFilesFromServer } from '../utils/storageClient';
 
 export interface ToastAction {
   label: string;
@@ -284,7 +283,7 @@ interface PortalContextValue {
   deleteReview: (
     batchId: string,
     reviewId: string
-  ) => Promise<{ submissions: number; evaluations: number; files: number }>;
+  ) => Promise<{ evaluations: number; keptSubmissions: number; keptFiles: number }>;
 
   // Per-Batch Staff Management (up to 7 per batch)
   saveFacultyProfile: (
@@ -2251,8 +2250,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       const target = reviews.find((r) => r.id === reviewId);
       const targetBatch = batches.find((b) => b.id === batchId);
       try {
-        // Fresh database-truth queries (local state lists can be capped):
-        // every submission + evaluation recorded under this review.
+        // Fresh database-truth queries (local state lists can be capped).
+        // Deleting a review removes ONLY its marks/evaluations: student
+        // submissions and uploaded files are KEPT exactly as they were
+        // before evaluation was turned on.
         const [subSnap, evalSnap] = await Promise.all([
           getDocs(
             query(collection(db, 'batches', batchId, 'submissions'), where('reviewId', '==', reviewId))
@@ -2261,20 +2262,10 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
             query(collection(db, 'batches', batchId, 'evaluations'), where('reviewId', '==', reviewId))
           ),
         ]);
-
-        // Permanently remove this review's stored files first (best-effort:
-        // a storage failure is recorded but does not block deleting the
-        // review's data itself).
-        let filesDeleted = 0;
-        let fileErrors = 0;
-        try {
-          const fileResult = await deleteReviewFilesFromServer(batchId, reviewId);
-          filesDeleted = fileResult.deleted;
-          fileErrors = fileResult.errors;
-        } catch (fileErr) {
-          fileErrors = 1;
-          console.warn('Review file cleanup failed (continuing deletion):', fileErr);
-        }
+        const keptFiles = subSnap.docs.reduce((n, d) => {
+          const files = (d.data() as ReviewSubmission).uploadedFiles;
+          return n + (Array.isArray(files) ? files.length : 0);
+        }, 0);
 
         const isActiveQrReview = targetBatch?.activeQrReviewId === reviewId;
         const refs = [
@@ -2282,7 +2273,6 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
           ...(target?.submissionLinkToken
             ? [doc(db, 'linkTokens', target.submissionLinkToken)]
             : []),
-          ...subSnap.docs.map((d) => d.ref),
           ...evalSnap.docs.map((d) => d.ref),
         ];
         const remainingAnyEvaluationOpen = reviews
@@ -2318,18 +2308,18 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
         }
 
         const counts = {
-          submissions: subSnap.size,
           evaluations: evalSnap.size,
-          files: filesDeleted,
+          keptSubmissions: subSnap.size,
+          keptFiles,
         };
         await writeAuditLog(
           'manage_review',
           batchId,
-          'Deleted review and all its data permanently',
-          `${target?.title || reviewId} · ${counts.submissions} submissions, ${counts.evaluations} evaluations, ${counts.files} files deleted${fileErrors ? ` (${fileErrors} file errors)` : ''}`
+          'Deleted review and its marks (submissions/files kept)',
+          `${target?.title || reviewId} · ${counts.evaluations} evaluations deleted; ${counts.keptSubmissions} submissions and ${counts.keptFiles} files kept`
         );
         showToast(
-          `Review deleted: ${counts.submissions} submissions, ${counts.evaluations} marks and ${counts.files} files permanently removed.`,
+          `Review deleted. ${counts.evaluations} mark(s) permanently removed; ${counts.keptSubmissions} submissions and ${counts.keptFiles} files kept.`,
           'info'
         );
         return counts;

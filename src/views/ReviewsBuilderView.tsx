@@ -1125,25 +1125,28 @@ export function ReviewsBuilderView() {
                   Delete {deleteTarget?.title}?
                 </h2>
                 <p className="text-[13px] text-text-secondary mt-0.5">
-                  This permanently cancels this review. The following will be deleted
-                  immediately and cannot be recovered:
+                  This permanently cancels this review. Only the marking is deleted —
+                  everything students submitted stays exactly as it was before evaluation
+                  started:
                 </p>
               </div>
             </div>
             <ul className="flex flex-col gap-1.5 text-[13.5px] text-text-secondary list-disc pl-5">
               <li>
-                <strong className="text-on-surface">{deleteCounts.submissions}</strong> student
-                submission(s) for this review
+                <strong className="text-on-surface">{deleteCounts.evaluations}</strong> evaluation
+                mark record(s) — permanently deleted; marks must start from first if this review
+                is recreated
               </li>
               <li>
-                <strong className="text-on-surface">{deleteCounts.evaluations}</strong> evaluation
-                mark record(s) — marks must start from first if this review is recreated
+                <strong className="text-on-surface">{deleteCounts.submissions}</strong> student
+                submission(s) — <strong className="text-success">KEPT as-is</strong> (form answers
+                remain recorded)
               </li>
               <li>
                 <strong className="text-on-surface">{deleteCounts.files}</strong> uploaded
-                file(s) from storage
+                file(s) — <strong className="text-success">KEPT in storage</strong>
               </li>
-              <li>The QR/link window for this review</li>
+              <li>The review itself and its QR/link window will be removed</li>
             </ul>
             <div className="flex justify-end gap-2.5 pt-2">
               <button
@@ -1176,10 +1179,10 @@ export function ReviewsBuilderView() {
                   Are you absolutely sure?
                 </h2>
                 <p className="text-[13.5px] text-text-secondary mt-0.5">
-                  Final confirmation: <strong className="text-on-surface">{deleteTarget?.title}</strong> and
-                  ALL its submissions ({deleteCounts.submissions}), marks (
-                  {deleteCounts.evaluations}) and files ({deleteCounts.files}) will be permanently
-                  deleted right now. This cannot be undone.
+                  Final confirmation: <strong className="text-on-surface">{deleteTarget?.title}</strong> will
+                  be deleted and ALL its marks ({deleteCounts.evaluations}) permanently removed
+                  right now. Student submissions ({deleteCounts.submissions}) and files (
+                  {deleteCounts.files}) will be KEPT unchanged. This cannot be undone.
                 </p>
               </div>
             </div>
