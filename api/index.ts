@@ -66,6 +66,49 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
 const STORAGE_PATH_REGEX =
   /^batches\/([a-zA-Z0-9_-]{1,80})\/reviews\/([a-zA-Z0-9_-]{1,80})\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9][a-zA-Z0-9._-]{0,179})$/;
+
+/**
+ * Resolves the `path` query value into a canonical storage key. Defensive
+ * against hosting-layer mangling observed on Vercel: the `/api/:path*`
+ * rewrite param can merge into the query (duplicate `path` keys -> array),
+ * and values may arrive singly/doubly percent-encoded. The strict regex
+ * check afterwards remains the security boundary - only canonical
+ * batches/{id}/reviews/{id}/{id}/{file} keys pass.
+ */
+function resolveStoragePathParam(value: unknown): string {
+  const candidates = Array.isArray(value) ? value : [value];
+  let chosen = '';
+  for (const c of candidates) {
+    const s = String(c ?? '').trim();
+    if (!s) continue;
+    if (s.startsWith('batches/') || /%2f/i.test(s)) {
+      chosen = s;
+      break;
+    }
+    if (!chosen) chosen = s;
+  }
+  let rawPath = chosen;
+  try {
+    rawPath = decodeURIComponent(rawPath);
+  } catch {
+    // keep as-is; regex below will decide
+  }
+  rawPath = rawPath.replace(/%2f/gi, '/');
+  if (rawPath.startsWith('/api/storage/download')) {
+    try {
+      rawPath = new URL(rawPath, 'https://localhost').searchParams.get('path') || rawPath;
+    } catch {
+      // keep as-is; regex below will decide
+    }
+    try {
+      rawPath = decodeURIComponent(rawPath);
+    } catch {
+      // keep as-is; regex below will decide
+    }
+    rawPath = rawPath.replace(/%2f/gi, '/');
+  }
+  return rawPath.trim().replace(/^\//, '');
+}
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'ppt', 'pptx', 'doc', 'docx']);
 const SAFE_MIME_BY_EXT: Record<string, string> = {
   pdf: 'application/pdf',
@@ -445,7 +488,7 @@ export function createApp(): express.Express {
         return;
       }
 
-      const rawPath = String(req.query.path || '').trim();
+      const rawPath = resolveStoragePathParam(req.query.path);
       const match = STORAGE_PATH_REGEX.exec(rawPath);
       if (!match || rawPath.includes('..')) {
         res.status(400).json({ error: 'Invalid storage path.' });
@@ -491,7 +534,7 @@ export function createApp(): express.Express {
         return;
       }
 
-      const rawPath = String(req.query.path || '').trim();
+      const rawPath = resolveStoragePathParam(req.query.path);
       const match = STORAGE_PATH_REGEX.exec(rawPath);
       if (!match || rawPath.includes('..')) {
         res.status(400).json({ error: 'Invalid storage path.' });

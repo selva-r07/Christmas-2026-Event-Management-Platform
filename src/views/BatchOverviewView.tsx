@@ -46,6 +46,25 @@ export function BatchOverviewView() {
     return map;
   }, [submissions]);
 
+  // Review the evaluation gate is being checked against: the batch's active
+  // QR review if set, otherwise the latest review by order.
+  const evaluationTargetReview = useMemo(() => {
+    if (!activeBatch || reviews.length === 0) return null;
+    return (
+      reviews.find((r) => r.id === activeBatch.activeQrReviewId) ??
+      reviews.slice().sort((a, b) => b.order - a.order)[0] ??
+      null
+    );
+  }, [activeBatch, reviews]);
+
+  const notSubmittedStudents = useMemo(() => {
+    if (!evaluationTargetReview) return [];
+    const submittedIds = new Set(
+      submissions.filter((s) => s.reviewId === evaluationTargetReview.id).map((s) => s.studentId)
+    );
+    return students.filter((s) => !submittedIds.has(s.id));
+  }, [evaluationTargetReview, students, submissions]);
+
   const evalCountByReview = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of evaluations) {
@@ -67,7 +86,6 @@ export function BatchOverviewView() {
   }
 
   const registeredCount = students.filter((s) => s.registrationStatus === 'Registered').length;
-  const unregisteredStudents = students.filter((s) => s.registrationStatus !== 'Registered');
   const submittedEvalCount = evaluations.filter((e) => e.status === 'Submitted').length;
 
   const runToggleEval = async () => {
@@ -76,9 +94,9 @@ export function BatchOverviewView() {
     setEvalBusy(true);
     try {
       await toggleBatchEvaluationOpen(activeBatch.id, turningOn);
-      if (turningOn && unregisteredStudents.length > 0) {
+      if (turningOn && evaluationTargetReview && notSubmittedStudents.length > 0) {
         showToast(
-          `${unregisteredStudents.length} unregistered student(s) will be shown as Absent in Results.`,
+          `${notSubmittedStudents.length} student(s) have not submitted ${evaluationTargetReview.title} — they will be shown as Absent in Results.`,
           'warning'
         );
       }
@@ -91,10 +109,10 @@ export function BatchOverviewView() {
 
   const handleToggleEval = async () => {
     if (evalBusy) return;
-    // Safety check: starting evaluation while students are still
-    // unregistered asks for explicit admin confirmation first - those
-    // students will be marked Absent in Results (attendance-style).
-    if (!activeBatch.evaluationOpen && unregisteredStudents.length > 0) {
+    // Safety check: starting evaluation while students have not yet
+    // submitted the target review asks for explicit admin confirmation
+    // first - those students will be marked Absent for that review.
+    if (!activeBatch.evaluationOpen && evaluationTargetReview && notSubmittedStudents.length > 0) {
       setEvalConfirmOpen(true);
       return;
     }
@@ -416,33 +434,35 @@ export function BatchOverviewView() {
             </span>
             <div className="min-w-0">
               <h2 id="eval-start-confirm-title" className="text-[18px] font-semibold text-on-surface">
-                Start Evaluation?
+                Start Evaluation for {evaluationTargetReview?.title ?? 'Review'}?
               </h2>
               <p className="text-[13px] text-text-secondary mt-0.5">
-                {unregisteredStudents.length} of {students.length} students are not registered
-                yet.
+                {notSubmittedStudents.length} of {students.length} students have not submitted{' '}
+                {evaluationTargetReview?.title ?? 'this review'} yet (
+                {notSubmittedStudents.filter((s) => s.registrationStatus !== 'Registered').length}{' '}
+                of them are also not registered).
               </p>
             </div>
           </div>
 
           <div className="flex flex-col gap-2 text-[13.5px] text-text-secondary">
             <p>
-              Not registered yet:{' '}
+              Not submitted {evaluationTargetReview?.title ?? 'yet'}:{' '}
               <span className="text-on-surface font-medium">
-                {unregisteredStudents
+                {notSubmittedStudents
                   .slice(0, 5)
                   .map((s) => s.name)
                   .join(', ')}
-                {unregisteredStudents.length > 5
-                  ? ` and ${unregisteredStudents.length - 5} more`
+                {notSubmittedStudents.length > 5
+                  ? ` and ${notSubmittedStudents.length - 5} more`
                   : ''}
               </span>
             </p>
             <p>
-              If you start evaluation now, students without a submission will be shown as{' '}
-              <strong className="text-danger">Absent</strong> in Results for the reviews, like an
-              attendance register. You can turn evaluation OFF again later and register them in
-              the meantime.
+              This turns evaluation ON for the batch. Students without a{' '}
+              {evaluationTargetReview?.title ?? 'review'} submission will be shown as{' '}
+              <strong className="text-danger">Absent</strong> in Results for that review, like an
+              attendance register. You can turn evaluation OFF again later if needed.
             </p>
           </div>
 
