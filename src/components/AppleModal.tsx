@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { HaloCard, type RimVariant } from './ui/halo-notification';
 
 interface AppleModalProps {
@@ -90,9 +92,15 @@ export function AppleModal({
 
   if (!open) return null;
 
-  return (
+  // Portal to <body>: the workspace view wrapper carries an entrance
+  // animation with a retained transform, which turns positioned ancestors
+  // into the containing block for `fixed` elements. Without the portal the
+  // backdrop/panel were sized to the full PAGE (not the viewport), so
+  // dialogs appeared low/clipped, the dim+blur missed the screen edges,
+  // and backdrop clicks outside the page box never closed the dialog.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/72 backdrop-blur-md overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-lg overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
@@ -106,31 +114,40 @@ export function AppleModal({
         pointerDownOnBackdropRef.current = false;
       }}
     >
-      {/* min-h-full centering wrapper: centers the panel on desktop/tablet
-          without clipping its top on short viewports (the old flex
-          items-center + overflow-y-auto combo cut tall dialogs off). */}
+      {/* min-h-full centering wrapper: centers the panel in the VIEWPORT on
+          desktop/tablet/mobile without clipping its top on short screens. */}
       <div className="flex min-h-full items-center justify-center p-3 sm:p-6">
         <div
           ref={panelRef}
           tabIndex={-1}
-          className={`apple-sheet-enter w-full ${maxWidthClass} outline-none`}
+          className={`apple-sheet-enter relative w-full ${maxWidthClass} outline-none`}
         >
+          <button
+            type="button"
+            onClick={() => onCloseRef.current()}
+            aria-label="Close dialog"
+            title="Close"
+            className="absolute -top-3 -right-3 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#1d1d20] text-white/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)] transition-colors hover:bg-[#2c2c30] hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
           <HaloCard
             interactive={false}
             padding="none"
             rimVariant={rimVariant}
             translucent={true}
-            className="w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col"
+            className="w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
             innerClassName="p-5 sm:p-6 flex flex-col gap-4 max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6"
           >
-          <div
-            className="sm:hidden w-9 h-1 rounded-full bg-white/25 mx-auto -mt-1 mb-0.5 shrink-0"
-            aria-hidden="true"
-          />
-          {children}
+            <div
+              className="sm:hidden w-9 h-1 rounded-full bg-white/25 mx-auto -mt-1 mb-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            {children}
           </HaloCard>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
