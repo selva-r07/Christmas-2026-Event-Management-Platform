@@ -160,6 +160,51 @@ export function FacultyEvaluateView() {
     });
   }, [selectedReview, selectedStudent, submissions]);
 
+  // Full record of every earlier review this student submitted (applies when
+  // the selected review is order > 0): every question + reply from those
+  // reviews and their downloadable documents - not only the fields that
+  // were configured for carry-forward into the current review.
+  const previousReviewRecords = useMemo(() => {
+    if (!selectedReview || !selectedStudent) return [];
+    const reviewById = new Map(reviews.map((r) => [r.id, r]));
+    return submissions
+      .filter(
+        (s) =>
+          s.studentId === selectedStudent.id &&
+          s.reviewId !== selectedReview.id &&
+          (reviewById.get(s.reviewId)?.order ?? 0) < selectedReview.order
+      )
+      .sort(
+        (a, b) =>
+          (reviewById.get(a.reviewId)?.order ?? 0) -
+          (reviewById.get(b.reviewId)?.order ?? 0)
+      )
+      .map((sub) => {
+        const rev = reviewById.get(sub.reviewId);
+        const knownFieldIds = new Set((rev?.formFields ?? []).map((f) => f.id));
+        const qa: Array<{ key: string; label: string; value: string }> = [];
+        const pushQa = (key: string, label: string, ans: unknown) => {
+          qa.push({
+            key,
+            label,
+            value:
+              ans !== undefined && ans !== null && String(ans).trim() !== ''
+                ? String(ans)
+                : '—',
+          });
+        };
+        for (const f of rev?.formFields ?? []) {
+          if (f.type === 'heading' || f.type === 'file') continue;
+          pushQa(f.id, sub.answerLabels?.[f.id] ?? f.label, sub.answers?.[f.id]);
+        }
+        for (const [fid, ans] of Object.entries(sub.answers ?? {})) {
+          if (knownFieldIds.has(fid)) continue;
+          pushQa(fid, sub.answerLabels?.[fid] ?? fid, ans);
+        }
+        return { sub, title: rev?.title ?? sub.reviewId, qa };
+      });
+  }, [selectedReview, selectedStudent, submissions, reviews]);
+
   if (!activeBatch) {
     return (
       <div className="apple-card rounded-[20px] p-8 text-center text-[14px] text-text-secondary">
@@ -464,6 +509,67 @@ export function FacultyEvaluateView() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Previous Reviews: full student record (reviews before this one) */}
+              {previousReviewRecords.length > 0 && (
+                <div className="flex flex-col gap-3">
+                  <span className="text-[12.5px] font-medium text-text-secondary">
+                    Previous Reviews — Full Student Record
+                  </span>
+                  {previousReviewRecords.map(({ sub, title, qa }) => (
+                    <div
+                      key={sub.id}
+                      className="apple-surface-inset rounded-[14px] p-4 flex flex-col gap-2.5"
+                    >
+                      <span className="text-[13px] font-semibold text-on-surface">{title}</span>
+                      {qa.map((item) => (
+                        <div key={item.key} className="flex flex-col">
+                          <span className="text-[11.5px] text-text-secondary">{item.label}</span>
+                          <p className="text-[13px] text-on-surface whitespace-pre-wrap break-words mt-0.5">
+                            {item.value}
+                          </p>
+                        </div>
+                      ))}
+                      {sub.uploadedFiles.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                          {sub.uploadedFiles.map((file) => (
+                            <button
+                              key={file.storagePath}
+                              type="button"
+                              onClick={() => {
+                                void downloadStoredDocument(file).catch((err) =>
+                                  showToast(
+                                    err instanceof Error ? err.message : 'Unable to download file',
+                                    'warning'
+                                  )
+                                );
+                              }}
+                              title={`Download ${file.fileName} to your device`}
+                              className="apple-surface-inset rounded-[12px] p-3 hover:border-[#0A84FF]/40 transition-colors flex items-center justify-between gap-2 text-left"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <FileText className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                                <div className="min-w-0">
+                                  <p className="text-[12.5px] font-medium text-on-surface truncate">
+                                    {file.fileName}
+                                  </p>
+                                  <span className="block truncate text-[11px] text-text-secondary">
+                                    {file.fieldLabel}
+                                  </span>
+                                </div>
+                              </div>
+                              <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#0A84FF] shrink-0">
+                                <Download className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Download</span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
 

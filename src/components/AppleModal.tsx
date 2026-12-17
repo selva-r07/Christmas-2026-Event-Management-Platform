@@ -92,7 +92,7 @@ export function AppleModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/72 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/72 backdrop-blur-md overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
@@ -106,25 +106,30 @@ export function AppleModal({
         pointerDownOnBackdropRef.current = false;
       }}
     >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className={`apple-sheet-enter w-full ${maxWidthClass} my-auto outline-none`}
-      >
-        <HaloCard
-          interactive={false}
-          padding="none"
-          rimVariant={rimVariant}
-          translucent={true}
-          className="w-full max-h-[85vh] flex flex-col"
-          innerClassName="p-5 sm:p-6 flex flex-col gap-4 max-h-[85vh] overflow-y-auto pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6"
+      {/* min-h-full centering wrapper: centers the panel on desktop/tablet
+          without clipping its top on short viewports (the old flex
+          items-center + overflow-y-auto combo cut tall dialogs off). */}
+      <div className="flex min-h-full items-center justify-center p-3 sm:p-6">
+        <div
+          ref={panelRef}
+          tabIndex={-1}
+          className={`apple-sheet-enter w-full ${maxWidthClass} outline-none`}
         >
+          <HaloCard
+            interactive={false}
+            padding="none"
+            rimVariant={rimVariant}
+            translucent={true}
+            className="w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col"
+            innerClassName="p-5 sm:p-6 flex flex-col gap-4 max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6"
+          >
           <div
             className="sm:hidden w-9 h-1 rounded-full bg-white/25 mx-auto -mt-1 mb-0.5 shrink-0"
             aria-hidden="true"
           />
           {children}
-        </HaloCard>
+          </HaloCard>
+        </div>
       </div>
     </div>
   );

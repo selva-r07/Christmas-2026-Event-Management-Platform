@@ -762,7 +762,7 @@ export function StudentsView() {
             {reviews.length === 0 ? (
               <p className="text-[13.5px] text-text-secondary">No reviews created in this batch yet.</p>
             ) : (
-              <div className="flex flex-col gap-4 max-h-[60vh] overflow-y-auto pr-1">
+              <div className="flex flex-col gap-4">
                 {reviews.map((rev) => {
                   const sub = submissions.find(
                     (s) => s.reviewId === rev.id && s.studentId === historyStudent.id
@@ -800,9 +800,25 @@ export function StudentsView() {
                             .filter((f) => f.type !== 'heading' && f.type !== 'file')
                             .map((f) => (
                               <div key={f.id} className="flex flex-col">
-                                <span className="text-text-secondary">{f.label}</span>
-                                <span className="text-on-surface">
+                                <span className="text-text-secondary">
+                                  {sub.answerLabels?.[f.id] ?? f.label}
+                                </span>
+                                <span className="text-on-surface break-words whitespace-pre-wrap">
                                   {String(sub.answers[f.id] ?? '—')}
+                                </span>
+                              </div>
+                            ))}
+                          {/* Answers whose question was later edited/removed -
+                              still shown gracefully from the submitted snapshot */}
+                          {Object.entries(sub.answers ?? {})
+                            .filter(([fid]) => !rev.formFields.some((f) => f.id === fid))
+                            .map(([fid, val]) => (
+                              <div key={fid} className="flex flex-col">
+                                <span className="text-text-secondary">
+                                  {sub.answerLabels?.[fid] ?? fid}
+                                </span>
+                                <span className="text-on-surface break-words whitespace-pre-wrap">
+                                  {String(val ?? '—')}
                                 </span>
                               </div>
                             ))}
@@ -820,10 +836,15 @@ export function StudentsView() {
                                       )
                                     );
                                   }}
-                                  className="inline-flex items-center gap-1.5 text-[#0A84FF] hover:underline"
+                                  className="inline-flex items-center gap-1.5 max-w-full text-left text-[#0A84FF] hover:underline"
                                 >
-                                  <FileText className="w-3.5 h-3.5" />
-                                  <span>{file.fileName}</span>
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="flex flex-col min-w-0">
+                                    <span className="truncate">{file.fileName}</span>
+                                    <span className="text-[11px] text-text-secondary">
+                                      {file.fieldLabel}
+                                    </span>
+                                  </span>
                                 </button>
                               ))}
                             </div>

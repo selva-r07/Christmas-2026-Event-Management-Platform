@@ -248,11 +248,20 @@ export function MarkingSchemesView() {
                 {criteria.map((crit, idx) => (
                   <div
                     key={crit.id}
-                    className="apple-surface-inset rounded-[16px] p-4 flex flex-col gap-3"
+                    style={{ animationDelay: `${idx * 70}ms` }}
+                    className="criterion-card-enter group relative overflow-hidden rounded-[18px] border border-white/[0.09] bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-transparent p-4 sm:p-5 flex flex-col gap-3 shadow-[0_10px_36px_rgba(0,0,0,0.38)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#0A84FF]/45 hover:shadow-[0_16px_44px_rgba(10,132,255,0.18)] motion-reduce:transition-none motion-reduce:hover:-translate-y-0"
                   >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#0A84FF]/60 to-transparent opacity-70"
+                    />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-mono text-[#0A84FF]">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0A84FF]/12 border border-[#0A84FF]/30 px-2.5 py-1 text-[11px] font-semibold text-[#7DBCFF]">
                         Criterion #{idx + 1}
+                        <span className="text-white/25">·</span>
+                        <span className="font-mono tabular-nums">
+                          {Number(crit.maxMarks) || 0} marks
+                        </span>
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -296,7 +305,7 @@ export function MarkingSchemesView() {
                           onChange={(e) =>
                             updateCriterion(idx, { label: e.target.value })
                           }
-                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] text-on-surface"
+                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20"
                         />
                       </div>
 
@@ -310,7 +319,7 @@ export function MarkingSchemesView() {
                           onChange={(e) =>
                             updateCriterion(idx, { shortLabel: e.target.value })
                           }
-                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] text-on-surface"
+                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20"
                         />
                       </div>
 
@@ -328,7 +337,7 @@ export function MarkingSchemesView() {
                           onChange={(e) =>
                             updateCriterion(idx, { maxMarks: Number(e.target.value) })
                           }
-                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] font-mono tabular-nums text-on-surface"
+                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13.5px] font-mono tabular-nums text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20"
                         />
                       </div>
 
@@ -343,7 +352,7 @@ export function MarkingSchemesView() {
                             updateCriterion(idx, { description: e.target.value })
                           }
                           placeholder="Describe expectations for awarding full marks..."
-                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13px] text-on-surface"
+                          className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3 py-2 text-[13px] text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20"
                         />
                       </div>
                     </div>

@@ -923,29 +923,14 @@ export function ReviewsBuilderView() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-medium text-on-surface">Scheduled Date</label>
-              <input
-                type="date"
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-medium text-on-surface">
-                Min Interval (Days)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={180}
-                value={newMinInterval}
-                onChange={(e) => setNewMinInterval(Number(e.target.value))}
-                className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
-              />
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[13px] font-medium text-on-surface">Scheduled Date</label>
+            <input
+              type="date"
+              value={newDate}
+              onChange={(e) => setNewDate(e.target.value)}
+              className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[14px] font-mono text-on-surface"
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -1176,9 +1161,9 @@ export function ReviewsBuilderView() {
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
         labelledBy="preview-form-title"
-        maxWidthClass="max-w-2xl"
+        maxWidthClass="sm:max-w-3xl"
       >
-        <div className="flex flex-col gap-5 max-h-[80vh] overflow-y-auto pr-1">
+        <div className="flex flex-col gap-5">
           <div className="border-b border-white/[0.08] pb-3">
             <span className="text-[12px] font-medium text-[#0A84FF]">
               {activeBatch.name} · {title || selectedReview?.title || 'Review Form'} (Student Preview)
@@ -1234,11 +1219,11 @@ export function ReviewsBuilderView() {
           )}
 
           {/* Dynamic Fields Preview */}
-          <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             {formFields.map((field) => {
               if (field.type === 'heading') {
                 return (
-                  <div key={field.id} className="pt-2 border-t border-white/[0.08]">
+                  <div key={field.id} className="md:col-span-2 pt-2 border-t border-white/[0.08]">
                     <h3 className="text-[15px] font-semibold text-on-surface">{field.label}</h3>
                     {field.helperText && (
                       <p className="text-[12px] text-text-secondary">{field.helperText}</p>
@@ -1248,7 +1233,7 @@ export function ReviewsBuilderView() {
               }
               if (field.type === 'file') {
                 return (
-                  <div key={field.id} className="flex flex-col gap-1.5">
+                  <div key={field.id} className="md:col-span-2 flex flex-col gap-1.5">
                     <label className="text-[13px] font-medium text-on-surface">
                       {field.label}
                       {field.required && <span className="text-danger ml-1">*</span>}
@@ -1269,7 +1254,10 @@ export function ReviewsBuilderView() {
                 );
               }
               return (
-                <div key={field.id} className="flex flex-col gap-1.5">
+                <div
+                  key={field.id}
+                  className={`flex flex-col gap-1.5 ${field.type === 'textarea' ? 'md:col-span-2' : ''}`}
+                >
                   <label className="text-[13px] font-medium text-on-surface">
                     {field.label}
                     {field.required && <span className="text-danger ml-1">*</span>}

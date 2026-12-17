@@ -201,6 +201,28 @@
   animation: appleSheetIn 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Staggered entrance for marking-criterion cards (delay set inline per card) */
+@keyframes criterionCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.criterion-card-enter {
+  animation: criterionCardIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .criterion-card-enter {
+    animation: none;
+  }
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
