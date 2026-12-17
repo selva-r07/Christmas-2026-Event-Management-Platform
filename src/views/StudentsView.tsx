@@ -19,7 +19,7 @@ import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 import { formatFirebaseError } from '../firebase';
 import { Student } from '../types/portal';
-import { formatScore } from '../utils/scoring';
+import { formatScore, formatSubmissionTime } from '../utils/scoring';
 import { downloadStoredDocument } from '../utils/storageClient';
 import { ImportedStudentDraft, parseStudentRosterFile } from '../utils/studentImport';
 import {
@@ -33,37 +33,6 @@ import {
   regNoEmailLocalPart,
   regNoMatches,
 } from '../utils/regNo';
-
-/** Formats Firestore timestamps (Timestamp / ISO string / epoch) for display. */
-function formatSubmissionTime(value: unknown): string {
-  if (value == null || value === '') return '—';
-  let date: Date | null = null;
-  if (value instanceof Date) {
-    date = value;
-  } else if (typeof value === 'string' || typeof value === 'number') {
-    date = new Date(value);
-  } else if (typeof value === 'object') {
-    const v = value as { toDate?: unknown; seconds?: unknown };
-    if (typeof v.toDate === 'function') {
-      try {
-        date = (v.toDate as () => Date)();
-      } catch {
-        date = null;
-      }
-    } else if (typeof v.seconds === 'number') {
-      date = new Date(v.seconds * 1000);
-    }
-  }
-  if (!date || Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-}
 
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
@@ -793,6 +762,33 @@ export function StudentsView() {
               </h2>
               <p className="text-[13px] text-text-secondary mt-0.5">
                 {historyStudent.projectTitle || 'No project title set'}
+              </p>
+              <p className="text-[12px] mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <span
+                  className={
+                    historyStudent.registrationStatus === 'Registered'
+                      ? 'text-success font-medium'
+                      : 'text-warning font-medium'
+                  }
+                >
+                  {historyStudent.registrationStatus === 'Registered'
+                    ? 'QR details completed'
+                    : 'Basic details only — QR registration pending'}
+                </span>
+                {historyStudent.registrationStatus === 'Registered' && (
+                  <span className="text-text-secondary">
+                    Completed:{' '}
+                    {historyStudent.registeredAt
+                      ? formatSubmissionTime(historyStudent.registeredAt)
+                      : 'date not recorded'}
+                  </span>
+                )}
+                {historyStudent.mobile && (
+                  <span className="text-text-secondary">Mobile: {historyStudent.mobile}</span>
+                )}
+                {historyStudent.guideName && (
+                  <span className="text-text-secondary">Guide: {historyStudent.guideName}</span>
+                )}
               </p>
             </div>
 

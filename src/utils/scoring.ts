@@ -32,8 +32,39 @@ export function computeEvaluationTotal(
 }
 
 export function formatScore(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  if (value === null || value === undefined || Number.isNaN(value)) return '-';
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
+}
+
+/** Formats Firestore timestamps (Timestamp / ISO string / epoch) for display. */
+export function formatSubmissionTime(value: unknown): string {
+  if (value == null || value === '') return '—';
+  let date: Date | null = null;
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value === 'string' || typeof value === 'number') {
+    date = new Date(value);
+  } else if (typeof value === 'object') {
+    const v = value as { toDate?: unknown; seconds?: unknown };
+    if (typeof v.toDate === 'function') {
+      try {
+        date = (v.toDate as () => Date)();
+      } catch {
+        date = null;
+      }
+    } else if (typeof v.seconds === 'number') {
+      date = new Date(v.seconds * 1000);
+    }
+  }
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 export function sanitizeFirestoreId(raw: string): string {

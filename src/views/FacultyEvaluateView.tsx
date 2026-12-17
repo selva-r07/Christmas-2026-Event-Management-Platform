@@ -15,7 +15,12 @@ import { AppleModal } from '../components/AppleModal';
 import { AnimatedBackButton } from '../components/ui/animated-back-button';
 import { usePortal } from '../context/PortalContext';
 import { formatFirebaseError } from '../firebase';
-import { computeEvaluationTotal, computeMarkingSchemeTotal, formatScore } from '../utils/scoring';
+import {
+  computeEvaluationTotal,
+  computeMarkingSchemeTotal,
+  formatScore,
+  formatSubmissionTime,
+} from '../utils/scoring';
 import { displayRegNo, regNoMatches } from '../utils/regNo';
 import { downloadStoredDocument } from '../utils/storageClient';
 import { collectStudentDocuments, reviewMeta } from '../utils/carryForward';
@@ -204,6 +209,35 @@ export function FacultyEvaluateView() {
         return { sub, title: rev?.title ?? sub.reviewId, qa };
       });
   }, [selectedReview, selectedStudent, submissions, reviews]);
+
+  // Compact previous-performance summary so staff can recognise the student
+  // in later reviews: what they submitted earlier and my own marks per
+  // earlier review (staff evaluation lists only contain own evaluations).
+  const previousSummary = useMemo(() => {
+    if (!selectedReview || !selectedStudent) return [];
+    return reviews
+      .filter((r) => r.order < selectedReview.order)
+      .sort((a, b) => a.order - b.order)
+      .map((rev) => {
+        const sub = submissions.find(
+          (s) => s.reviewId === rev.id && s.studentId === selectedStudent.id
+        );
+        const myEval = evaluations.find(
+          (e) =>
+            e.reviewId === rev.id &&
+            e.studentId === selectedStudent.id &&
+            (!matchedFaculty || e.facultyId === matchedFaculty.id)
+        );
+        return {
+          review: rev,
+          submitted: Boolean(sub),
+          submittedAt: sub?.submittedAt,
+          fileCount: sub?.uploadedFiles.length ?? 0,
+          myMarks: myEval ? myEval.totalMarks : null,
+        };
+      })
+      .filter((row) => row.submitted || row.myMarks !== null);
+  }, [selectedReview, selectedStudent, reviews, submissions, evaluations, matchedFaculty]);
 
   if (!activeBatch) {
     return (
@@ -512,6 +546,33 @@ export function FacultyEvaluateView() {
                 </div>
               )}
 
+              {/* Previous review summary (recognise the student in later reviews) */}
+              {previousSummary.length > 0 && (
+                <div className="apple-surface-inset rounded-[14px] p-4 flex flex-col gap-2">
+                  <span className="text-[12.5px] font-semibold text-on-surface">
+                    Previous Review Summary
+                  </span>
+                  <div className="flex flex-col gap-1.5">
+                    {previousSummary.map((row) => (
+                      <div
+                        key={row.review.id}
+                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[12.5px]"
+                      >
+                        <span className="font-medium text-on-surface">{row.review.title}</span>
+                        <span className="text-text-secondary">
+                          {row.submitted
+                            ? `Submitted${row.submittedAt ? ` · ${formatSubmissionTime(row.submittedAt)}` : ''} · ${row.fileCount} document${row.fileCount === 1 ? '' : 's'}`
+                            : 'Not submitted'}
+                          {row.myMarks !== null
+                            ? ` · My marks: ${formatScore(row.myMarks)}/${row.review.totalMaxMarks}`
+                            : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Previous Reviews: full student record (reviews before this one) */}
               {previousReviewRecords.length > 0 && (
                 <div className="flex flex-col gap-3">
@@ -741,8 +802,7 @@ export function FacultyEvaluateView() {
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#0A84FF]/60 to-transparent opacity-70"
                       />
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex flex-col gap-1.5 min-w-0">
+                      <div className="flex flex-col gap-1.5 min-w-0">
                           <span className="inline-flex self-start items-center gap-1.5 rounded-full bg-[#0A84FF]/12 border border-[#0A84FF]/30 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#7DBCFF]">
                             Criterion {idx + 1}
                             {crit.shortLabel ? ` · ${crit.shortLabel}` : ''}
@@ -756,51 +816,53 @@ export function FacultyEvaluateView() {
                             </p>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="number"
-                            min={0}
-                            max={crit.maxMarks}
-                            step={0.5}
-                            disabled={gradingLocked}
-                            value={val}
-                            onChange={(e) =>
-                              handleScoreChange(
-                                crit.id,
-                                crit.maxMarks,
-                                Number(e.target.value)
-                              )
-                            }
-                            className="w-20 text-right rounded-[9px] bg-black/50 border border-white/[0.14] px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20 disabled:opacity-60"
-                          />
+
+                      <div className="mt-1 flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={0}
+                          max={crit.maxMarks}
+                          step={0.5}
+                          disabled={gradingLocked}
+                          value={val}
+                          onChange={(e) =>
+                            handleScoreChange(
+                              crit.id,
+                              crit.maxMarks,
+                              Number(e.target.value)
+                            )
+                          }
+                          style={{
+                            background: `linear-gradient(to right, #0A84FF ${pct}%, rgba(255,255,255,0.14) ${pct}%)`,
+                          }}
+                          className="apple-slider min-w-0 flex-1 disabled:opacity-50"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={crit.maxMarks}
+                          step={0.5}
+                          disabled={gradingLocked}
+                          value={val}
+                          onChange={(e) =>
+                            handleScoreChange(
+                              crit.id,
+                              crit.maxMarks,
+                              Number(e.target.value)
+                            )
+                          }
+                          aria-label={`${crit.label} score`}
+                          className="w-20 shrink-0 text-right rounded-[9px] bg-black/50 border border-white/[0.14] px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20 disabled:opacity-60"
+                        />
+                        <div className="flex flex-col shrink-0 gap-1">
                           <span className="text-[12.5px] font-mono text-text-secondary">
                             / {crit.maxMarks}
                           </span>
-                          <span className="rounded-full bg-white/[0.06] border border-white/[0.1] px-2 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-[#7DBCFF]">
+                          <span className="self-start rounded-full bg-white/[0.06] border border-white/[0.1] px-2 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-[#7DBCFF]">
                             {Math.round(pct)}%
                           </span>
                         </div>
                       </div>
-
-                      <input
-                        type="range"
-                        min={0}
-                        max={crit.maxMarks}
-                        step={0.5}
-                        disabled={gradingLocked}
-                        value={val}
-                        onChange={(e) =>
-                          handleScoreChange(
-                            crit.id,
-                            crit.maxMarks,
-                            Number(e.target.value)
-                          )
-                        }
-                        style={{
-                          background: `linear-gradient(to right, #0A84FF ${pct}%, rgba(255,255,255,0.14) ${pct}%)`,
-                        }}
-                        className="apple-slider w-full disabled:opacity-50"
-                      />
                     </div>
                   );
                 })}
