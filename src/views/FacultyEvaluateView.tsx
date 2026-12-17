@@ -727,17 +727,26 @@ export function FacultyEvaluateView() {
               )}
 
               <div className="flex flex-col gap-4">
-                {selectedReview.markingScheme.map((crit) => {
+                {selectedReview.markingScheme.map((crit, idx) => {
                   const val = criterionScores[crit.id] ?? 0;
                   const pct = crit.maxMarks > 0 ? (val / crit.maxMarks) * 100 : 0;
 
                   return (
                     <div
                       key={crit.id}
-                      className="apple-surface-inset rounded-[14px] p-4 flex flex-col gap-2.5"
+                      style={{ animationDelay: `${idx * 70}ms` }}
+                      className="criterion-card-enter group relative overflow-hidden rounded-[16px] border border-white/[0.09] bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-transparent p-4 flex flex-col gap-2.5 shadow-[0_10px_36px_rgba(0,0,0,0.35)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#0A84FF]/45 hover:shadow-[0_16px_44px_rgba(10,132,255,0.16)] motion-reduce:transition-none motion-reduce:hover:-translate-y-0"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#0A84FF]/60 to-transparent opacity-70"
+                      />
                       <div className="flex items-start justify-between gap-3">
-                        <div>
+                        <div className="flex flex-col gap-1.5 min-w-0">
+                          <span className="inline-flex self-start items-center gap-1.5 rounded-full bg-[#0A84FF]/12 border border-[#0A84FF]/30 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#7DBCFF]">
+                            Criterion {idx + 1}
+                            {crit.shortLabel ? ` · ${crit.shortLabel}` : ''}
+                          </span>
                           <label className="text-[14px] font-semibold text-on-surface">
                             {crit.label}
                           </label>
@@ -762,10 +771,13 @@ export function FacultyEvaluateView() {
                                 Number(e.target.value)
                               )
                             }
-                            className="w-20 text-right rounded-[9px] bg-black/50 border border-white/[0.14] px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-on-surface disabled:opacity-60"
+                            className="w-20 text-right rounded-[9px] bg-black/50 border border-white/[0.14] px-2.5 py-1.5 text-[14px] font-mono tabular-nums text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20 disabled:opacity-60"
                           />
                           <span className="text-[12.5px] font-mono text-text-secondary">
                             / {crit.maxMarks}
+                          </span>
+                          <span className="rounded-full bg-white/[0.06] border border-white/[0.1] px-2 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-[#7DBCFF]">
+                            {Math.round(pct)}%
                           </span>
                         </div>
                       </div>
@@ -804,7 +816,7 @@ export function FacultyEvaluateView() {
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   placeholder="Provide constructive evaluation comments or milestone guidance..."
-                  className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] text-on-surface disabled:opacity-60"
+                  className="w-full rounded-[11px] bg-black/45 border border-white/[0.12] px-3.5 py-2.5 text-[13.5px] text-on-surface outline-none transition focus:border-[#0A84FF]/60 focus:ring-2 focus:ring-[#0A84FF]/20 disabled:opacity-60"
                 />
               </div>
 

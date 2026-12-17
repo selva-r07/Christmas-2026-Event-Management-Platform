@@ -146,18 +146,6 @@ export function ReviewsBuilderView() {
     return reviews.filter((r) => r.order < selectedReview.order);
   }, [reviews, selectedReview]);
 
-  const immediatePreviousReview = useMemo(() => {
-    if (previousReviews.length === 0) return null;
-    return previousReviews[previousReviews.length - 1];
-  }, [previousReviews]);
-
-  const cadenceGapDays = useMemo(() => {
-    if (!immediatePreviousReview || !scheduledDate || !immediatePreviousReview.scheduledDate) {
-      return null;
-    }
-    return computeDaysBetweenDates(immediatePreviousReview.scheduledDate, scheduledDate);
-  }, [immediatePreviousReview, scheduledDate]);
-
   if (!activeBatch) return null;
 
   const openCreateModal = () => {
@@ -604,23 +592,6 @@ export function ReviewsBuilderView() {
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[12.5px] font-medium text-on-surface">
-                      Min Recommended Interval (Days)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={180}
-                      value={minIntervalDays}
-                      onChange={(e) => {
-                        setMinIntervalDays(Number(e.target.value));
-                        setDirty(true);
-                      }}
-                      className="w-full rounded-[10px] bg-black/45 border border-white/[0.12] px-3.5 py-2 text-[14px] font-mono tabular-nums text-on-surface"
-                    />
-                  </div>
-
                   <div className="sm:col-span-2 flex flex-col gap-1.5">
                     <label className="text-[12.5px] font-medium text-on-surface">
                       Instructions / Description
@@ -638,14 +609,6 @@ export function ReviewsBuilderView() {
                   </div>
                 </div>
 
-                {cadenceGapDays !== null && cadenceGapDays < minIntervalDays && (
-                  <div className="rounded-[12px] bg-warning/10 border border-warning/30 px-4 py-3 flex items-start gap-2.5 text-[13px] text-warning">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>
-                      Scheduled only {cadenceGapDays} days from {immediatePreviousReview?.title}. Recommended cadence is at least {minIntervalDays} days between consecutive reviews.
-                    </span>
-                  </div>
-                )}
               </section>
 
               {/* Carry-Forward Fields Selector */}

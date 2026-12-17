@@ -34,6 +34,43 @@ import {
   regNoMatches,
 } from '../utils/regNo';
 
+/** Formats Firestore timestamps (Timestamp / ISO string / epoch) for display. */
+function formatSubmissionTime(value: unknown): string {
+  if (value == null || value === '') return '—';
+  let date: Date | null = null;
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value === 'string' || typeof value === 'number') {
+    date = new Date(value);
+  } else if (typeof value === 'object') {
+    const v = value as { toDate?: unknown; seconds?: unknown };
+    if (typeof v.toDate === 'function') {
+      try {
+        date = (v.toDate as () => Date)();
+      } catch {
+        date = null;
+      }
+    } else if (typeof v.seconds === 'number') {
+      date = new Date(v.seconds * 1000);
+    }
+  }
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function StudentsView() {
   const {
     activeBatch,
@@ -796,6 +833,9 @@ export function StudentsView() {
 
                       {sub ? (
                         <div className="flex flex-col gap-2 text-[12.5px]">
+                          <span className="text-[11.5px] font-medium text-[#0A84FF]">
+                            Submitted: {formatSubmissionTime(sub.submittedAt ?? sub.updatedAt)}
+                          </span>
                           {rev.formFields
                             .filter((f) => f.type !== 'heading' && f.type !== 'file')
                             .map((f) => (
@@ -842,7 +882,10 @@ export function StudentsView() {
                                   <span className="flex flex-col min-w-0">
                                     <span className="truncate">{file.fileName}</span>
                                     <span className="text-[11px] text-text-secondary">
-                                      {file.fieldLabel}
+                                      {file.fieldLabel} · {formatFileSize(file.fileSize)}
+                                      {file.uploadedAtIso
+                                        ? ` · ${formatSubmissionTime(file.uploadedAtIso)}`
+                                        : ''}
                                     </span>
                                   </span>
                                 </button>

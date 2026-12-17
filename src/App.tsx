@@ -7,6 +7,7 @@ import { lazy, Suspense, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LayoutShell } from './components/LayoutShell';
+import { ToastViewport } from './components/ToastViewport';
 import { LoaderFive, LoaderOne } from './components/ui/unique-loader-components';
 import { PortalProvider, usePortal } from './context/PortalContext';
 
@@ -97,8 +98,9 @@ function WorkspaceRouter() {
 
   if (linkToken !== null) {
     return (
-      <Suspense fallback={<PortalLoaderScreen />}>
-        <TemporaryStudentIntakeView
+      <>
+        <Suspense fallback={<PortalLoaderScreen />}>
+          <TemporaryStudentIntakeView
           token={linkToken}
           onExit={() => {
             try {
@@ -111,8 +113,10 @@ function WorkspaceRouter() {
             }
             setLinkToken(null);
           }}
-        />
-      </Suspense>
+          />
+        </Suspense>
+        <ToastViewport />
+      </>
     );
   }
 
@@ -122,9 +126,12 @@ function WorkspaceRouter() {
 
   if (authRole === 'public' || authRole === 'unauthorized' || !activeWorkspaceRole) {
     return (
-      <Suspense fallback={<PortalLoaderScreen />}>
-        <LandingPageView />
-      </Suspense>
+      <>
+        <Suspense fallback={<PortalLoaderScreen />}>
+          <LandingPageView />
+        </Suspense>
+        <ToastViewport />
+      </>
     );
   }
 
