@@ -156,6 +156,8 @@ export interface Review {
   status: ReviewLifecycleStatus;
   submissionLinkOpen: boolean;
   submissionLinkToken: string;
+  /** Per-review evaluation gate (admin turns marking ON for a chosen review). */
+  evaluationOpen?: boolean;
   formFields: FormFieldDef[];
   carryForwardFields: CarryForwardFieldRef[];
   markingScheme: MarkingCriterionDef[];

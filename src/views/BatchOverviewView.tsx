@@ -18,6 +18,7 @@ import { usePortal } from '../context/PortalContext';
 import { MAX_FACULTY_SLOTS } from '../data/defaults';
 import { formatFirebaseError } from '../firebase';
 import { computeDaysBetweenDates } from '../utils/scoring';
+import { Review } from '../types/portal';
 
 export function BatchOverviewView() {
   const {
@@ -29,7 +30,7 @@ export function BatchOverviewView() {
     evaluations,
     navigate,
     selectBatch,
-    toggleBatchEvaluationOpen,
+    toggleReviewEvaluationOpen,
     toggleBatchAdminSession,
     showToast,
   } = usePortal();
@@ -37,6 +38,7 @@ export function BatchOverviewView() {
   const [evalBusy, setEvalBusy] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [evalConfirmOpen, setEvalConfirmOpen] = useState(false);
+  const [evalModalReviewId, setEvalModalReviewId] = useState('');
 
   const subCountByReview = useMemo(() => {
     const map = new Map<string, number>();
@@ -56,14 +58,6 @@ export function BatchOverviewView() {
       null
     );
   }, [activeBatch, reviews]);
-
-  const notSubmittedStudents = useMemo(() => {
-    if (!evaluationTargetReview) return [];
-    const submittedIds = new Set(
-      submissions.filter((s) => s.reviewId === evaluationTargetReview.id).map((s) => s.studentId)
-    );
-    return students.filter((s) => !submittedIds.has(s.id));
-  }, [evaluationTargetReview, students, submissions]);
 
   const evalCountByReview = useMemo(() => {
     const map = new Map<string, number>();
@@ -86,17 +80,31 @@ export function BatchOverviewView() {
   }
 
   const registeredCount = students.filter((s) => s.registrationStatus === 'Registered').length;
+  const anyEvaluationOpen = reviews.some((r) => r.evaluationOpen === true);
+  const openEvaluationTitles = reviews
+    .filter((r) => r.evaluationOpen)
+    .map((r) => r.title)
+    .join(', ');
+  const modalReview =
+    reviews.find((r) => r.id === evalModalReviewId) ?? evaluationTargetReview;
+  const modalNotSubmitted = modalReview
+    ? students.filter(
+        (s) => !submissions.some((sub) => sub.reviewId === modalReview.id && sub.studentId === s.id)
+      )
+    : [];
   const submittedEvalCount = evaluations.filter((e) => e.status === 'Submitted').length;
 
-  const runToggleEval = async () => {
-    if (evalBusy) return;
-    const turningOn = !activeBatch.evaluationOpen;
+  const handleConfirmStartEvaluation = async () => {
+    if (!modalReview || evalBusy) return;
+    const reviewTitle = modalReview.title;
+    const absentCount = modalNotSubmitted.length;
+    setEvalConfirmOpen(false);
     setEvalBusy(true);
     try {
-      await toggleBatchEvaluationOpen(activeBatch.id, turningOn);
-      if (turningOn && evaluationTargetReview && notSubmittedStudents.length > 0) {
+      await toggleReviewEvaluationOpen(activeBatch.id, modalReview.id, true);
+      if (absentCount > 0) {
         showToast(
-          `${notSubmittedStudents.length} student(s) have not submitted ${evaluationTargetReview.title} — they will be shown as Absent in Results.`,
+          `${absentCount} student(s) have not submitted ${reviewTitle} — they will be shown as Absent in Results.`,
           'warning'
         );
       }
@@ -109,14 +117,41 @@ export function BatchOverviewView() {
 
   const handleToggleEval = async () => {
     if (evalBusy) return;
-    // Safety check: starting evaluation while students have not yet
-    // submitted the target review asks for explicit admin confirmation
-    // first - those students will be marked Absent for that review.
-    if (!activeBatch.evaluationOpen && evaluationTargetReview && notSubmittedStudents.length > 0) {
-      setEvalConfirmOpen(true);
+    if (anyEvaluationOpen) {
+      // Turn OFF every currently-open review.
+      setEvalBusy(true);
+      try {
+        for (const rev of reviews.filter((r) => r.evaluationOpen)) {
+          await toggleReviewEvaluationOpen(activeBatch.id, rev.id, false);
+        }
+      } catch (err) {
+        showToast(formatFirebaseError(err, 'Failed to update evaluation gate.'), 'warning');
+      } finally {
+        setEvalBusy(false);
+      }
       return;
     }
-    await runToggleEval();
+    // Nothing open yet: admin CHOOSES which review to open for evaluation,
+    // with the not-submitted warning scoped to that chosen review.
+    setEvalModalReviewId(evaluationTargetReview?.id ?? reviews[0]?.id ?? '');
+    setEvalConfirmOpen(true);
+  };
+
+  const handleToggleReviewEvaluation = async (rev: Review) => {
+    if (evalBusy) return;
+    if (rev.evaluationOpen) {
+      setEvalBusy(true);
+      try {
+        await toggleReviewEvaluationOpen(activeBatch.id, rev.id, false);
+      } catch (err) {
+        showToast(formatFirebaseError(err, 'Failed to update evaluation gate.'), 'warning');
+      } finally {
+        setEvalBusy(false);
+      }
+      return;
+    }
+    setEvalModalReviewId(rev.id);
+    setEvalConfirmOpen(true);
   };
 
   const handleToggleSession = async () => {
@@ -172,7 +207,7 @@ export function BatchOverviewView() {
             <div className="flex items-center gap-2">
               <Power
                 className={`w-4 h-4 ${
-                  activeBatch.evaluationOpen ? 'text-success' : 'text-text-secondary'
+                  anyEvaluationOpen ? 'text-success' : 'text-text-secondary'
                 }`}
               />
               <h2 className="text-[16px] font-semibold text-on-surface">
@@ -180,16 +215,16 @@ export function BatchOverviewView() {
               </h2>
               <span
                 className={`badge-glow text-[12px] font-semibold ${
-                  activeBatch.evaluationOpen ? 'text-success' : 'text-text-secondary'
+                  anyEvaluationOpen ? 'text-success' : 'text-text-secondary'
                 }`}
               >
-                · {activeBatch.evaluationOpen ? 'ON' : 'OFF'}
+                · {anyEvaluationOpen ? 'ON' : 'OFF'}
               </span>
             </div>
             <p className="text-[12.5px] text-text-secondary">
-              {activeBatch.evaluationOpen
-                ? 'Staff can enter and submit marks.'
-                : 'Evaluation locked; staff can view submissions only.'}
+              {anyEvaluationOpen && openEvaluationTitles
+                ? `Staff can mark: ${openEvaluationTitles}. Other reviews stay locked.`
+                : 'Evaluation locked for all reviews; staff can view submissions only.'}
             </p>
           </div>
           <button
@@ -197,13 +232,13 @@ export function BatchOverviewView() {
             disabled={evalBusy}
             onClick={() => void handleToggleEval()}
             className={`min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
-              activeBatch.evaluationOpen
+              anyEvaluationOpen
                 ? 'bg-danger/20 text-danger border border-danger/30 hover:bg-danger/30'
                 : 'apple-btn-primary'
-            } ${evalBusy || activeBatch.evaluationOpen ? 'halo-btn-running' : ''}`}
+            } ${evalBusy || anyEvaluationOpen ? 'halo-btn-running' : ''}`}
           >
             {evalBusy && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />}
-            <span>{activeBatch.evaluationOpen ? 'Turn Evaluation OFF' : 'Turn Evaluation ON'}</span>
+            <span>{anyEvaluationOpen ? 'Turn Evaluation OFF' : 'Turn Evaluation ON'}</span>
           </button>
         </div>
 
@@ -406,6 +441,23 @@ export function BatchOverviewView() {
                   <div className="flex items-center gap-4 text-[12.5px] font-mono tabular-nums shrink-0">
                     <span className="badge-glow text-text-secondary">{subCount} submissions</span>
                     <span className="badge-glow text-[#0A84FF]">{evalCount} grades</span>
+                    <button
+                      type="button"
+                      disabled={evalBusy}
+                      onClick={() => void handleToggleReviewEvaluation(rev)}
+                      title={
+                        rev.evaluationOpen
+                          ? 'Turn OFF evaluation for this review'
+                          : 'Turn ON evaluation for this review'
+                      }
+                      className={`badge-glow inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                        rev.evaluationOpen
+                          ? 'border-success/40 bg-success/10 text-success halo-btn-running'
+                          : 'border-white/15 bg-white/[0.04] text-text-secondary hover:border-[#0A84FF]/40 hover:text-on-surface'
+                      }`}
+                    >
+                      Eval {rev.evaluationOpen ? 'ON' : 'OFF'}
+                    </button>
                     <span
                       className={`badge-glow ${
                         rev.submissionLinkOpen ? 'text-success font-semibold' : 'text-text-secondary'
@@ -434,35 +486,62 @@ export function BatchOverviewView() {
             </span>
             <div className="min-w-0">
               <h2 id="eval-start-confirm-title" className="text-[18px] font-semibold text-on-surface">
-                Start Evaluation for {evaluationTargetReview?.title ?? 'Review'}?
+                Start Evaluation — Choose Review
               </h2>
               <p className="text-[13px] text-text-secondary mt-0.5">
-                {notSubmittedStudents.length} of {students.length} students have not submitted{' '}
-                {evaluationTargetReview?.title ?? 'this review'} yet (
-                {notSubmittedStudents.filter((s) => s.registrationStatus !== 'Registered').length}{' '}
-                of them are also not registered).
+                Choose which review staff may mark. Students who have not submitted the chosen
+                review will be shown as Absent in Results.
               </p>
             </div>
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="eval-target-review" className="text-[12.5px] font-medium text-on-surface">
+              Evaluation for review
+            </label>
+            <select
+              id="eval-target-review"
+              value={modalReview?.id ?? ''}
+              disabled={evalBusy}
+              onChange={(e) => setEvalModalReviewId(e.target.value)}
+              className="w-full rounded-[10px] bg-black/45 border border-white/[0.14] px-3 py-2.5 text-[13.5px] text-on-surface"
+            >
+              {reviews.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title} ({r.totalMaxMarks} marks)
+                  {r.evaluationOpen ? ' — currently ON' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex flex-col gap-2 text-[13.5px] text-text-secondary">
             <p>
-              Not submitted {evaluationTargetReview?.title ?? 'yet'}:{' '}
+              {modalNotSubmitted.length > 0 ? (
+                <>
+                  {modalNotSubmitted.length} of {students.length} students have not submitted{' '}
+                  {modalReview?.title ?? 'this review'} yet (
+                  {modalNotSubmitted.filter((s) => s.registrationStatus !== 'Registered').length}{' '}
+                  also not registered):{' '}
+                </>
+              ) : (
+                <>All {students.length} students have submitted {modalReview?.title ?? 'this review'}:{' '}</>
+              )}
               <span className="text-on-surface font-medium">
-                {notSubmittedStudents
+                {modalNotSubmitted
                   .slice(0, 5)
                   .map((s) => s.name)
                   .join(', ')}
-                {notSubmittedStudents.length > 5
-                  ? ` and ${notSubmittedStudents.length - 5} more`
+                {modalNotSubmitted.length > 5
+                  ? ` and ${modalNotSubmitted.length - 5} more`
                   : ''}
               </span>
             </p>
             <p>
-              This turns evaluation ON for the batch. Students without a{' '}
-              {evaluationTargetReview?.title ?? 'review'} submission will be shown as{' '}
+              Only <strong className="text-on-surface">{modalReview?.title ?? 'this review'}</strong> will
+              open for staff marking. Students without a submission will be shown as{' '}
               <strong className="text-danger">Absent</strong> in Results for that review, like an
-              attendance register. You can turn evaluation OFF again later if needed.
+              attendance register. You can turn it OFF again later.
             </p>
           </div>
 
@@ -478,14 +557,15 @@ export function BatchOverviewView() {
             <button
               type="button"
               disabled={evalBusy}
-              onClick={() => {
-                setEvalConfirmOpen(false);
-                void runToggleEval();
-              }}
+              onClick={() => void handleConfirmStartEvaluation()}
               className="apple-btn-primary min-h-[40px] px-4 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
             >
               {evalBusy && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
-              <span>Start Anyway — Mark Absent</span>
+              <span>
+                {modalNotSubmitted.length > 0
+                  ? 'Start Evaluation - Mark Absent'
+                  : 'Start Evaluation'}
+              </span>
             </button>
           </div>
         </div>

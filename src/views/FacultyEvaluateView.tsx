@@ -258,7 +258,7 @@ export function FacultyEvaluateView() {
   const maxMarks = computeMarkingSchemeTotal(selectedReview.markingScheme);
   const liveTotal = computeEvaluationTotal(criterionScores, selectedReview.markingScheme);
   const isSubmittedLocked = existingEvaluation?.status === 'Submitted';
-  const evaluationPaused = !activeBatch.evaluationOpen;
+  const evaluationPaused = !selectedReview.evaluationOpen;
   const gradingLocked = isSubmittedLocked || evaluationPaused;
 
   const handleScoreChange = (critId: string, maxVal: number, raw: number) => {

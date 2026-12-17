@@ -87,10 +87,11 @@ service cloud.firestore {
         && userEmail() in b.staffEmails;
     }
 
-    function isBatchEvaluationOpen(batchId) {
-      let b = get(/databases/$(database)/documents/batches/$(batchId)).data;
-      return exists(/databases/$(database)/documents/batches/$(batchId))
-        && b.evaluationOpen == true;
+    // Per-review evaluation gate: staff may mark only reviews the admin has
+    // explicitly turned ON (chosen at evaluation-start time).
+    function isReviewEvaluationOpen(batchId, reviewId) {
+      return exists(/databases/$(database)/documents/batches/$(batchId)/reviews/$(reviewId))
+        && get(/databases/$(database)/documents/batches/$(batchId)/reviews/$(reviewId)).data.get('evaluationOpen', false) == true;
     }
 
     function isBatchStaffSlot(batchId, staffId) {
@@ -228,7 +229,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'batchId', 'order', 'title', 'description', 'scheduledDate',
           'minIntervalDays', 'status', 'submissionLinkOpen', 'submissionLinkToken',
-          'formFields', 'carryForwardFields', 'markingScheme', 'totalMaxMarks',
+          'formFields', 'carryForwardFields', 'markingScheme', 'totalMaxMarks', 'evaluationOpen',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id) && data.id.size() <= 80
@@ -240,6 +241,7 @@ service cloud.firestore {
         && data.minIntervalDays is int && data.minIntervalDays >= 1 && data.minIntervalDays <= 180
         && data.status in ['draft', 'published', 'closed']
         && data.submissionLinkOpen is bool
+        && (!('evaluationOpen' in data) || data.evaluationOpen is bool)
         && data.submissionLinkToken is string && data.submissionLinkToken.size() <= 64
         && data.formFields is list && data.formFields.size() <= 40
         && (data.formFields.size() == 0 || data.formFields[0] is map)
@@ -668,7 +670,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/batches/$(batchId)/students/$(incoming().studentId))
           && (
             isBatchAdmin(batchId)
-            || (isBatchEvaluationOpen(batchId)
+            || (isReviewEvaluationOpen(batchId, incoming().reviewId)
               && isBatchStaffSlot(batchId, incoming().facultyId)
               && incoming().facultyEmail == userEmail())
           );
@@ -683,7 +685,7 @@ service cloud.firestore {
           && incoming().totalMarks <= incoming().maxMarks
           && (
             isBatchAdmin(batchId)
-            || (isBatchEvaluationOpen(batchId)
+            || (isReviewEvaluationOpen(batchId, existing().reviewId)
               && isBatchStaffSlot(batchId, existing().facultyId)
               && existing().facultyEmail == userEmail()
               && existing().status != 'Submitted'

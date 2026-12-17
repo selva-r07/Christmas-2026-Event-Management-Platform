@@ -49,7 +49,7 @@ export function exportFilteredResultsExcel(params: {
       'Project Domain': safeExcelText(row.student.projectDomain || '—'),
       'Submission Status': getAttendanceStatus(
         Boolean(row.submission),
-        batch.evaluationOpen === true ||
+        review.evaluationOpen === true ||
           rows.some((r) => Object.values(r.evaluationsByFaculty).some(Boolean))
       ),
       Docs: docs.length,
@@ -149,7 +149,7 @@ export function exportFilteredResultsPdf(params: {
       row.student.projectTitle || '—',
       getAttendanceStatus(
         Boolean(row.submission),
-        batch.evaluationOpen === true ||
+        review.evaluationOpen === true ||
           rows.some((r) => Object.values(r.evaluationsByFaculty).some(Boolean))
       ),
       String(docsCount),

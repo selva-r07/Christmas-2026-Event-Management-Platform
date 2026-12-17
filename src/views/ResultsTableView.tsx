@@ -185,7 +185,7 @@ export function ResultsTableView() {
   // selected review. Students with no submission then read as Absent.
   const evaluationStarted = useMemo(
     () =>
-      activeBatch?.evaluationOpen === true ||
+      selectedReview?.evaluationOpen === true ||
       (selectedReview ? evaluations.some((e) => e.reviewId === selectedReview.id) : false),
     [activeBatch, evaluations, selectedReview]
   );

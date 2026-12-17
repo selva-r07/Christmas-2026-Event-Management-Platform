@@ -183,14 +183,14 @@ export function FacultyDashboardView() {
         )}
       </div>
 
-      {!activeBatch.evaluationOpen && (
+      {!selectedReview?.evaluationOpen && (
         <div
           role="status"
           className="rounded-[14px] bg-warning/10 border border-warning/30 px-4 py-3 flex items-start gap-2.5 text-[13px] text-warning"
         >
           <Lock className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Evaluation is <strong>OFF</strong>. You can inspect student details and documents; mark entry is locked.
+            Evaluation is <strong>OFF</strong> for this review. You can inspect student details and documents; mark entry is locked.
           </span>
         </div>
       )}
@@ -285,7 +285,7 @@ export function FacultyDashboardView() {
                 const sub = submissionsByStudent.get(student.id);
                 const myEval = myEvalsByStudent.get(student.id);
                 const canEvaluate =
-                  activeBatch.evaluationOpen && myEval?.status !== 'Submitted';
+                  selectedReview?.evaluationOpen === true && myEval?.status !== 'Submitted';
 
                 return (
                   <article

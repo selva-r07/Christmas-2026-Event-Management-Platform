@@ -194,7 +194,7 @@ interface PortalContextValue {
     }
   ) => Promise<void>;
   deleteBatch: (batchId: string) => Promise<void>;
-  toggleBatchEvaluationOpen: (batchId: string, isOpen: boolean) => Promise<void>;
+  toggleReviewEvaluationOpen: (batchId: string, reviewId: string, isOpen: boolean) => Promise<void>;
   toggleBatchAdminSession: (batchId: string, isActive: boolean) => Promise<void>;
 
   // Unified Single Batch QR & Link Configuration
@@ -1747,29 +1747,44 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
     [activeBatchId, batches, linkTokens, showToast, syncPortalPublicCounts, writeAuditLog]
   );
 
-  const toggleBatchEvaluationOpen: PortalContextValue['toggleBatchEvaluationOpen'] = useCallback(
-    async (batchId, isOpen) => {
-      const target = batches.find((b) => b.id === batchId);
+  // Per-review evaluation gate: admin chooses WHICH review to open for
+  // staff marking. The batch-level evaluationOpen flag is kept as a mirror
+  // (true while any review is open) for board/header displays.
+  const toggleReviewEvaluationOpen: PortalContextValue['toggleReviewEvaluationOpen'] = useCallback(
+    async (batchId, reviewId, isOpen) => {
+      const targetReview = reviews.find((r) => r.id === reviewId);
+      const targetBatch = batches.find((b) => b.id === batchId);
       try {
-        await updateDoc(doc(db, 'batches', batchId), {
+        const anyOpen = reviews
+          .filter((r) => r.batchId === batchId)
+          .some((r) => (r.id === reviewId ? isOpen : r.evaluationOpen === true));
+        const wb = writeBatch(db);
+        wb.update(doc(db, 'batches', batchId, 'reviews', reviewId), {
           evaluationOpen: isOpen,
           updatedAt: serverTimestamp(),
         });
+        wb.update(doc(db, 'batches', batchId), {
+          evaluationOpen: anyOpen,
+          updatedAt: serverTimestamp(),
+        });
+        await wb.commit();
         await writeAuditLog(
-          'manage_batch',
+          'manage_review',
           batchId,
           isOpen ? 'Turned ON staff mark evaluation' : 'Turned OFF staff mark evaluation',
-          target?.name || batchId
+          `${targetReview?.title || reviewId} · ${targetBatch?.name || batchId}`
         );
         showToast(
-          isOpen ? 'Staff evaluation turned ON' : 'Staff evaluation turned OFF',
+          isOpen
+            ? `Evaluation ON for ${targetReview?.title || 'review'}`
+            : `Evaluation OFF for ${targetReview?.title || 'review'}`,
           isOpen ? 'success' : 'info'
         );
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `batches/${batchId}`);
+        handleFirestoreError(err, OperationType.UPDATE, `batches/${batchId}/reviews/${reviewId}`);
       }
     },
-    [batches, showToast, writeAuditLog]
+    [batches, reviews, showToast, writeAuditLog]
   );
 
   const toggleBatchAdminSession: PortalContextValue['toggleBatchAdminSession'] = useCallback(
@@ -2155,6 +2170,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
           minIntervalDays: payload.minIntervalDays,
           status: 'draft',
           submissionLinkOpen: false,
+          evaluationOpen: false,
           submissionLinkToken: token,
           formFields: payload.formFields,
           carryForwardFields: payload.carryForwardFields,
@@ -2441,15 +2457,14 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
         remarks: string;
       }
     ) => {
-      const batch = batches.find((b) => b.id === params.batchId);
-      if (!isAdminAccount && !batch?.evaluationOpen) {
-        throw new Error('Evaluation is currently turned OFF by the Batch Administrator.');
+      const review = reviews.find((r) => r.id === params.reviewId);
+      if (!review) throw new Error('Target review not found.');
+      if (!isAdminAccount && !review.evaluationOpen) {
+        throw new Error(`Evaluation is currently turned OFF for ${review.title}.`);
       }
 
       const faculty = matchedFaculty;
       if (!faculty) throw new Error('Active batch staff profile is required.');
-      const review = reviews.find((r) => r.id === params.reviewId);
-      if (!review) throw new Error('Target review not found.');
 
       const evalId = `${params.reviewId}_${params.studentId}_${faculty.id}`;
       const existingEval = evaluations.find((e) => e.id === evalId);
@@ -2613,7 +2628,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       createBatch,
       updateBatch,
       deleteBatch,
-      toggleBatchEvaluationOpen,
+      toggleReviewEvaluationOpen,
       toggleBatchAdminSession,
       configureBatchQrLink,
       toggleBatchRegistrationLink,
@@ -2676,7 +2691,7 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
       createBatch,
       updateBatch,
       deleteBatch,
-      toggleBatchEvaluationOpen,
+      toggleReviewEvaluationOpen,
       toggleBatchAdminSession,
       configureBatchQrLink,
       toggleBatchRegistrationLink,
