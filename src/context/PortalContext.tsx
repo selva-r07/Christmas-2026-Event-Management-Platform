@@ -78,6 +78,7 @@ import {
 } from '../utils/scoring';
 import { ImportedStudentDraft } from '../utils/studentImport';
 import { isValidRegNo, normalizeRegNo, REG_NO_ERROR } from '../utils/regNo';
+import { deleteReviewFilesFromServer } from '../utils/storageClient';
 
 export interface ToastAction {
   label: string;
@@ -280,7 +281,10 @@ interface PortalContextValue {
       markingScheme: MarkingCriterionDef[];
     }
   ) => Promise<void>;
-  deleteReview: (batchId: string, reviewId: string) => Promise<void>;
+  deleteReview: (
+    batchId: string,
+    reviewId: string
+  ) => Promise<{ submissions: number; evaluations: number; files: number }>;
 
   // Per-Batch Staff Management (up to 7 per batch)
   saveFacultyProfile: (
@@ -2245,33 +2249,95 @@ function PortalProviderInner({ children }: { children: React.ReactNode }) {
   const deleteReview: PortalContextValue['deleteReview'] = useCallback(
     async (batchId, reviewId) => {
       const target = reviews.find((r) => r.id === reviewId);
+      const targetBatch = batches.find((b) => b.id === batchId);
       try {
+        // Fresh database-truth queries (local state lists can be capped):
+        // every submission + evaluation recorded under this review.
+        const [subSnap, evalSnap] = await Promise.all([
+          getDocs(
+            query(collection(db, 'batches', batchId, 'submissions'), where('reviewId', '==', reviewId))
+          ),
+          getDocs(
+            query(collection(db, 'batches', batchId, 'evaluations'), where('reviewId', '==', reviewId))
+          ),
+        ]);
+
+        // Permanently remove this review's stored files first (best-effort:
+        // a storage failure is recorded but does not block deleting the
+        // review's data itself).
+        let filesDeleted = 0;
+        let fileErrors = 0;
+        try {
+          const fileResult = await deleteReviewFilesFromServer(batchId, reviewId);
+          filesDeleted = fileResult.deleted;
+          fileErrors = fileResult.errors;
+        } catch (fileErr) {
+          fileErrors = 1;
+          console.warn('Review file cleanup failed (continuing deletion):', fileErr);
+        }
+
+        const isActiveQrReview = targetBatch?.activeQrReviewId === reviewId;
         const refs = [
           doc(db, 'batches', batchId, 'reviews', reviewId),
           ...(target?.submissionLinkToken
             ? [doc(db, 'linkTokens', target.submissionLinkToken)]
             : []),
-          ...submissions
-            .filter((s) => s.reviewId === reviewId)
-            .map((s) => doc(db, 'batches', batchId, 'submissions', s.id)),
-          ...evaluations
-            .filter((e) => e.reviewId === reviewId)
-            .map((e) => doc(db, 'batches', batchId, 'evaluations', e.id)),
+          ...subSnap.docs.map((d) => d.ref),
+          ...evalSnap.docs.map((d) => d.ref),
         ];
+        const remainingAnyEvaluationOpen = reviews
+          .filter((r) => r.id !== reviewId)
+          .some((r) => r.evaluationOpen === true);
         await commitDocDeletesInChunks(refs, {
           ref: doc(db, 'batches', batchId),
           data: {
             reviewCount: Math.max(0, reviews.length - 1),
+            ...(isActiveQrReview
+              ? {
+                  activeQrReviewId: '',
+                  registrationLinkOpen: false,
+                  evaluationOpen: remainingAnyEvaluationOpen,
+                }
+              : {}),
             updatedAt: serverTimestamp(),
           },
         });
-        await writeAuditLog('manage_review', batchId, 'Deleted review', target?.title || reviewId);
-        showToast('Review deleted', 'info');
+
+        if (isActiveQrReview && targetBatch?.registrationLinkToken) {
+          try {
+            await updateDoc(doc(db, 'linkTokens', targetBatch.registrationLinkToken), {
+              isOpen: false,
+              mode: 'registration',
+              reviewId: '',
+              reviewTitle: '',
+              updatedAt: serverTimestamp(),
+            });
+          } catch (tokenErr) {
+            console.warn('Unable to reset unified QR token after review deletion:', tokenErr);
+          }
+        }
+
+        const counts = {
+          submissions: subSnap.size,
+          evaluations: evalSnap.size,
+          files: filesDeleted,
+        };
+        await writeAuditLog(
+          'manage_review',
+          batchId,
+          'Deleted review and all its data permanently',
+          `${target?.title || reviewId} · ${counts.submissions} submissions, ${counts.evaluations} evaluations, ${counts.files} files deleted${fileErrors ? ` (${fileErrors} file errors)` : ''}`
+        );
+        showToast(
+          `Review deleted: ${counts.submissions} submissions, ${counts.evaluations} marks and ${counts.files} files permanently removed.`,
+          'info'
+        );
+        return counts;
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `batches/${batchId}/reviews/${reviewId}`);
       }
     },
-    [evaluations, reviews, showToast, submissions, writeAuditLog]
+    [batches, reviews, showToast, writeAuditLog]
   );
 
   // Per-Batch Staff Management (<= 7 slots f1..f7 inside /batches/{batchId}/staff/{slotId})

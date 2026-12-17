@@ -8,6 +8,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -298,6 +299,9 @@ export function createApp(): express.Express {
     next();
   });
 
+  // Small JSON bodies only (admin actions); uploads use multipart instead.
+  app.use(express.json({ limit: '16kb' }));
+
   app.get('/api/storage/health', async (req, res) => {
     const user = await verifyFirebaseBearer(req.headers.authorization);
     if (!user) {
@@ -341,6 +345,70 @@ export function createApp(): express.Express {
       res.json({ configured: true, accessible: true });
     } catch {
       res.status(502).json({ configured: true, accessible: false });
+    }
+  });
+
+  // Permanently deletes every stored file under one review's prefix.
+  // Admin-only (exact current-admin check, mirrors health route) and
+  // prefix-scoped: batchId/reviewId are strict-validated and the deleted
+  // prefix is always batches/{batchId}/reviews/{reviewId}/.
+  app.post('/api/storage/delete-review-files', async (req, res) => {
+    try {
+      const user = await verifyFirebaseBearer(req.headers.authorization);
+      if (!user) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const accessRes = await fetchFirestoreDocWithToken('adminSettings/access', user.idToken);
+      const currentAdminEmail =
+        accessRes.status === 200 && accessRes.doc?.fields?.adminEmail?.stringValue
+          ? accessRes.doc.fields.adminEmail.stringValue.trim().toLowerCase()
+          : accessRes.status === 404
+            ? 'sylvesterjones557@gmail.com'
+            : '';
+      if (!currentAdminEmail || user.email !== currentAdminEmail) {
+        res.status(403).json({ error: 'Only the current portal admin can delete review files.' });
+        return;
+      }
+
+      const batchId = String(req.body?.batchId || '').trim();
+      const reviewId = String(req.body?.reviewId || '').trim();
+      if (!SAFE_ID_REGEX.test(batchId) || !SAFE_ID_REGEX.test(reviewId)) {
+        res.status(400).json({ error: 'Invalid batch or review identifier.' });
+        return;
+      }
+
+      const s3 = getS3Config();
+      if (!s3) {
+        res.status(503).json({ error: 'Supabase S3 storage secrets are not configured.' });
+        return;
+      }
+
+      const prefix = `batches/${batchId}/reviews/${reviewId}/`;
+      let deleted = 0;
+      let errors = 0;
+      let token: string | undefined;
+      do {
+        const page = await s3.client.send(
+          new ListObjectsV2Command({ Bucket: s3.bucket, Prefix: prefix, MaxKeys: 1000, ContinuationToken: token })
+        );
+        const keys = (page.Contents ?? []).map((o) => o.Key).filter((k): k is string => Boolean(k));
+        if (keys.length > 0) {
+          const result = await s3.client.send(
+            new DeleteObjectsCommand({
+              Bucket: s3.bucket,
+              Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+            })
+          );
+          deleted += keys.length - (result.Errors?.length || 0);
+          errors += result.Errors?.length || 0;
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+
+      res.json({ deleted, errors });
+    } catch {
+      res.status(500).json({ error: 'Failed to delete review files.' });
     }
   });
 

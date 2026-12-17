@@ -64,6 +64,8 @@ export function ReviewsBuilderView() {
   const {
     activeBatch,
     reviews,
+    submissions,
+    evaluations,
     selectedReviewId,
     setSelectedReviewId,
     createReview,
@@ -98,9 +100,21 @@ export function ReviewsBuilderView() {
   const [useDefaultFields, setUseDefaultFields] = useState(true);
   const [creating, setCreating] = useState(false);
 
-  // Delete review modal
+  // Delete review modal (two-step confirmation)
   const [deleteTarget, setDeleteTarget] = useState<Review | null>(null);
+  const [deleteStep, setDeleteStep] = useState<1 | 2>(1);
   const [deleting, setDeleting] = useState(false);
+
+  // Live counts shown in the two-step delete confirmation.
+  const deleteCounts = useMemo(() => {
+    if (!deleteTarget) return { submissions: 0, evaluations: 0, files: 0 };
+    const subs = submissions.filter((s) => s.reviewId === deleteTarget.id);
+    return {
+      submissions: subs.length,
+      evaluations: evaluations.filter((e) => e.reviewId === deleteTarget.id).length,
+      files: subs.reduce((n, s) => n + (s.uploadedFiles?.length ?? 0), 0),
+    };
+  }, [deleteTarget, submissions, evaluations]);
 
   // Field editor modal
   const [fieldModalOpen, setFieldModalOpen] = useState(false);
@@ -238,6 +252,7 @@ export function ReviewsBuilderView() {
     try {
       await deleteReview(activeBatch.id, deleteTarget.id);
       setDeleteTarget(null);
+      setDeleteStep(1);
       setSelectedReviewId(null);
     } catch (err) {
       showToast(formatFirebaseError(err, 'Failed to delete review.'), 'warning');
@@ -532,7 +547,10 @@ export function ReviewsBuilderView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(selectedReview)}
+                      onClick={() => {
+                        setDeleteStep(1);
+                        setDeleteTarget(selectedReview);
+                      }}
                       className="min-h-[36px] px-3 rounded-[9px] border border-danger/30 text-danger hover:bg-danger/10 text-[12.5px] font-medium inline-flex items-center gap-1.5"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1084,39 +1102,108 @@ export function ReviewsBuilderView() {
         </form>
       </AppleModal>
 
-      {/* Delete Review Confirmation Modal */}
+      {/* Delete Review Confirmation Modal (two-step) */}
       <AppleModal
         open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteStep(1);
+          }
+        }}
         labelledBy="delete-review-title"
         rimVariant="destructive"
       >
-        <div className="flex flex-col gap-4">
-          <h2 id="delete-review-title" className="text-[19px] font-semibold text-on-surface">
-            Delete {deleteTarget?.title}?
-          </h2>
-          <p className="text-[13.5px] text-text-secondary">
-            Deleting this review will also remove all student submissions, temporary link tokens, and faculty evaluation scores recorded under it.
-          </p>
-          <div className="flex justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => setDeleteTarget(null)}
-              className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => void handleDeleteReview()}
-              className="min-h-[40px] px-4 rounded-[10px] bg-danger text-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
-            >
-              {deleting && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
-              <span>Delete Review</span>
-            </button>
+        {deleteStep === 1 ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-3">
+              <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-danger/15 border border-danger/30">
+                <AlertTriangle className="w-5 h-5 text-danger" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="delete-review-title" className="text-[19px] font-semibold text-on-surface">
+                  Delete {deleteTarget?.title}?
+                </h2>
+                <p className="text-[13px] text-text-secondary mt-0.5">
+                  This permanently cancels this review. The following will be deleted
+                  immediately and cannot be recovered:
+                </p>
+              </div>
+            </div>
+            <ul className="flex flex-col gap-1.5 text-[13.5px] text-text-secondary list-disc pl-5">
+              <li>
+                <strong className="text-on-surface">{deleteCounts.submissions}</strong> student
+                submission(s) for this review
+              </li>
+              <li>
+                <strong className="text-on-surface">{deleteCounts.evaluations}</strong> evaluation
+                mark record(s) — marks must start from first if this review is recreated
+              </li>
+              <li>
+                <strong className="text-on-surface">{deleteCounts.files}</strong> uploaded
+                file(s) from storage
+              </li>
+              <li>The QR/link window for this review</li>
+            </ul>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteStep(1);
+                }}
+                className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(2)}
+                className="min-h-[40px] px-4 rounded-[10px] bg-danger text-white text-[13px] font-semibold inline-flex items-center gap-2"
+              >
+                <span>Continue</span>
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-3">
+              <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-[12px] bg-danger/15 border border-danger/30">
+                <AlertTriangle className="w-5 h-5 text-danger" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="delete-review-title" className="text-[19px] font-semibold text-on-surface">
+                  Are you absolutely sure?
+                </h2>
+                <p className="text-[13.5px] text-text-secondary mt-0.5">
+                  Final confirmation: <strong className="text-on-surface">{deleteTarget?.title}</strong> and
+                  ALL its submissions ({deleteCounts.submissions}), marks (
+                  {deleteCounts.evaluations}) and files ({deleteCounts.files}) will be permanently
+                  deleted right now. This cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteStep(1)}
+                className="apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleDeleteReview()}
+                className="min-h-[40px] px-4 rounded-[10px] bg-danger text-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="w-4 h-4 motion-safe:animate-spin" />}
+                <span>Permanently Delete Review + All Marks</span>
+              </button>
+            </div>
+          </div>
+        )}
       </AppleModal>
 
       {/* Live Student Form Preview Modal */}

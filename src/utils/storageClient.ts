@@ -155,3 +155,33 @@ export async function downloadStoredDocument(file: UploadedFileMeta): Promise<vo
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
 }
+
+/** Admin-only: permanently deletes every stored file under a review prefix. */
+export async function deleteReviewFilesFromServer(
+  batchId: string,
+  reviewId: string
+): Promise<{ deleted: number; errors: number }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sign in with Google before deleting review files.');
+  }
+  const idToken = await user.getIdToken();
+  const resp = await fetch('/api/storage/delete-review-files', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ batchId, reviewId }),
+  });
+  let parsed: { deleted?: number; errors?: number; error?: string } = {};
+  try {
+    parsed = (await resp.json()) as typeof parsed;
+  } catch {
+    // non-JSON response; handled by status below
+  }
+  if (!resp.ok) {
+    throw new Error(parsed.error || `Delete review files failed (HTTP ${resp.status}).`);
+  }
+  return { deleted: Number(parsed.deleted) || 0, errors: Number(parsed.errors) || 0 };
+}
