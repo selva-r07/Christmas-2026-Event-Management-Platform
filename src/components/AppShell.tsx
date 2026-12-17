@@ -16,7 +16,7 @@ const ADMIN_NAV: { id: AdminTabId; label: string; icon: typeof Activity }[] = [
   { id: 'monitoring', label: 'Live Monitoring', icon: Activity },
   { id: 'events', label: '23 Events', icon: Calendar },
   { id: 'registrations', label: 'Registrations', icon: Users },
-  { id: 'judges', label: '3 Judges', icon: UserCheck },
+  { id: 'judges', label: 'Judges', icon: UserCheck },
   { id: 'results', label: 'Results & Publish', icon: Award },
   { id: 'governance', label: 'Audit & Emergency', icon: ShieldAlert },
 ];

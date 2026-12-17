@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, CloudOff, Megaphone, Users } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
+import { clearTestData } from '../utils/resetTestData';
 
 export function AdminDashboardView() {
   const { events, registrations, judges, evaluations, auditLogs, systemControls, addAnnouncement } =
@@ -8,6 +9,14 @@ export function AdminDashboardView() {
 
   const [annTitle, setAnnTitle] = useState('');
   const [annMsg, setAnnMsg] = useState('');
+
+  const [confirmText, setConfirmText] = useState('');
+  const [resetOpts, setResetOpts] = useState({
+    clearRegistrations: true,
+    clearScores: true,
+    clearEvents: false,
+    clearIndexedDB: true,
+  });
 
   const approvedRegs = registrations.filter((r) => r.status === 'approved').length;
   const pendingRegs = registrations.filter((r) => r.status === 'pending').length;
@@ -22,6 +31,13 @@ export function AdminDashboardView() {
     addAnnouncement(annTitle, annMsg);
     setAnnTitle('');
     setAnnMsg('');
+  };
+
+  const handleReset = async () => {
+    if (confirmText !== 'CLEAR DATA') return;
+    await clearTestData(resetOpts);
+    setConfirmText('');
+    alert('Selected test data cleared successfully.');
   };
 
   return (
@@ -76,7 +92,9 @@ export function AdminDashboardView() {
       {/* Judge Attendance & Progress */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="festive-card rounded-2xl p-6">
-          <h3 className="font-display text-base font-bold text-gold">3 Independent Judges — Live Status</h3>
+          <h3 className="font-display text-base font-bold text-gold">
+            {judges.length} Independent Judges — Live Status
+          </h3>
           <div className="mt-4 space-y-3">
             {judges.map((j) => {
               const jEvals = evaluations.filter((e) => e.judgeId === j.id);
@@ -151,6 +169,59 @@ export function AdminDashboardView() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Danger Zone: Clear Test Data */}
+      <div className="border border-red-500/40 bg-red-950/20 rounded-xl p-4 space-y-3 mt-6">
+        <h3 className="text-red-400 font-semibold">Danger Zone: Clear Test Data</h3>
+        <div className="space-y-1 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearRegistrations}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearRegistrations: e.target.checked })}
+            />
+            Clear all Registrations / Participants
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearScores}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearScores: e.target.checked })}
+            />
+            Clear all Judge Scores
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearEvents}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearEvents: e.target.checked })}
+            />
+            Clear all Events (Uncheck to keep the 23 official events)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearIndexedDB}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearIndexedDB: e.target.checked })}
+            />
+            Clear Local Offline Cache (IndexedDB)
+          </label>
+        </div>
+        <input
+          type="text"
+          placeholder='Type "CLEAR DATA" to confirm'
+          value={confirmText}
+          onChange={(e) => setConfirmText(e.target.value)}
+          className="w-full rounded bg-slate-900 border border-red-500/40 px-3 py-2 text-sm text-white"
+        />
+        <button
+          disabled={confirmText !== 'CLEAR DATA'}
+          onClick={handleReset}
+          className="px-4 py-2 rounded bg-red-600 disabled:opacity-40 text-white text-sm font-medium"
+        >
+          Permanently Clear Selected Test Data
+        </button>
       </div>
     </div>
   );

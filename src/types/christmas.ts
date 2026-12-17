@@ -183,3 +183,52 @@ export interface ToastMessage {
   tone: 'success' | 'warning' | 'info';
   message: string;
 }
+
+
+export type GenderCategory = 'boys' | 'girls' | 'open';
+export type EventRound = 'prelims' | 'finals';
+
+export interface EventItem {
+  id: string;
+  name: string;
+  category?: string;
+  // NEW: Boys Only / Girls Only / Open
+  genderCategory: GenderCategory;
+  // NEW: Prelims & Finals support
+  hasPrelims: boolean;
+  activeRound: EventRound; // default 'finals' if hasPrelims is false, 'prelims' if true
+  // NEW: Admin manual winner override (optional)
+  manualResults?: {
+    firstPlaceId?: string;
+    secondPlaceId?: string;
+    thirdPlaceId?: string;
+    updatedBy: 'admin';
+    updatedAt: number;
+  };
+  // ...keep your existing fields (criteria, status, maxTeamSize, etc.)
+}
+
+export interface Registration {
+  id: string;
+  eventId: string;
+  participantName: string;
+  email: string;
+  // NEW: Participant gender for validation
+  gender: 'male' | 'female';
+  // NEW: Prelims qualification flag
+  qualifiedForFinals?: boolean;
+  // ...keep your existing fields
+}
+
+export interface JudgeScore {
+  id: string; // Format: `${eventId}_${round}_${registrationId}_${judgeId}`
+  eventId: string;
+  registrationId: string;
+  judgeId: string;
+  round: EventRound;
+  criteriaScores: Record<string, number>;
+  totalScore: number;
+  // NEW: Track whether a Judge or Admin entered the score
+  enteredBy: 'judge' | 'admin';
+  updatedAt: number;
+}

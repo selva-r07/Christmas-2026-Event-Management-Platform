@@ -1,10 +1,74 @@
 import { Award, Megaphone, Minimize2, Sparkles } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
+import type { EventRecord } from '../types/christmas';
+
+type EventWithManualResults = EventRecord & {
+  manualResults?: {
+    firstPlaceId?: string;
+    secondPlaceId?: string;
+    thirdPlaceId?: string;
+    firstPlaceName?: string;
+    secondPlaceName?: string;
+    thirdPlaceName?: string;
+    updatedBy: 'admin';
+    updatedAt: number;
+  };
+};
 
 export function ProjectorDisplayView() {
   const { events, results, announcements, setProjectorMode } = usePlatform();
+  const typedEvents = events as EventWithManualResults[];
   const publishedResults = Object.values(results).filter((r) => r.isPublished);
-  const runningEvents = events.filter((e) => e.status === 'active');
+  const runningEvents = typedEvents.filter((e) => e.status === 'active');
+
+  // Build unified display cards: Admin Manual Results take priority, otherwise use Published Judge Results
+  const displayCards = typedEvents
+    .map((evt) => {
+      const manual = evt.manualResults;
+      if (manual?.firstPlaceId || manual?.secondPlaceId || manual?.thirdPlaceId) {
+        const winners = [
+          manual.firstPlaceId ? { rank: 1, name: manual.firstPlaceName || manual.firstPlaceId } : null,
+          manual.secondPlaceId ? { rank: 2, name: manual.secondPlaceName || manual.secondPlaceId } : null,
+          manual.thirdPlaceId ? { rank: 3, name: manual.thirdPlaceName || manual.thirdPlaceId } : null,
+        ].filter(Boolean) as { rank: number; name: string }[];
+
+        return {
+          eventId: evt.id,
+          eventNumber: evt.eventNumber,
+          eventName: evt.name,
+          isManual: true,
+          winners: winners.map((w) => ({
+            id: `${evt.id}_${w.rank}`,
+            rank: w.rank,
+            displayName: w.name,
+            scoreLabel: 'Official Winner',
+          })),
+        };
+      }
+
+      const pub = publishedResults.find((r) => r.eventId === evt.id);
+      if (!pub) return null;
+
+      return {
+        eventId: evt.id,
+        eventNumber: evt.eventNumber,
+        eventName: evt.name,
+        isManual: false,
+        winners: pub.rankings.slice(0, 3).map((r) => ({
+          id: r.registrationId,
+          rank: r.rank,
+          displayName: r.displayName,
+          scoreLabel: `${r.averageScore} pts`,
+        })),
+      };
+    })
+    .filter(Boolean) as {
+      eventId: string;
+      eventNumber: number;
+      eventName: string;
+      isManual: boolean;
+      winners: { id: string; rank: number; displayName: string; scoreLabel: string }[];
+    }[];
 
   return (
     <div className="relative z-10 min-h-screen px-6 py-8 sm:px-12">
@@ -46,14 +110,14 @@ export function ProjectorDisplayView() {
           </div>
         )}
 
-        {/* Approved Results Grid (Zero private details or confidential judge scores) */}
+        {/* Approved Results Grid */}
         <div>
           <div className="mb-4 flex items-center gap-2.5 text-gold">
             <Award className="h-6 w-6" />
             <h2 className="font-display text-2xl font-bold">Official Approved Winners &amp; Rankings</h2>
           </div>
 
-          {publishedResults.length === 0 ? (
+          {displayCards.length === 0 ? (
             <div className="festive-card rounded-3xl p-12 text-center">
               <p className="font-display text-2xl text-gold-soft">Results Coming Soon</p>
               <p className="mt-2 text-sm text-silver/75">
@@ -62,37 +126,34 @@ export function ProjectorDisplayView() {
             </div>
           ) : (
             <div className="grid gap-6 md:grid-cols-2">
-              {publishedResults.map((res) => {
-                const evt = events.find((e) => e.id === res.eventId);
-                return (
-                  <div key={res.eventId} className="festive-card festive-gold-border rounded-3xl p-6">
-                    <div className="font-mono text-xs uppercase tracking-widest text-gold">
-                      EVENT #{String(evt?.eventNumber || 0).padStart(2, '0')}
-                    </div>
-                    <h3 className="mt-1 font-display text-2xl font-bold text-white">{evt?.name}</h3>
-                    <div className="mt-4 space-y-3">
-                      {res.rankings.slice(0, 3).map((r) => (
-                        <div
-                          key={r.registrationId}
-                          className={`flex items-center justify-between rounded-2xl px-5 py-3.5 ${
-                            r.rank === 1
-                              ? 'border border-gold/50 bg-gold/15'
-                              : 'bg-surface-secondary/80'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="font-display text-2xl font-bold text-gold">#{r.rank}</span>
-                            <span className="text-lg font-semibold text-white">{r.displayName}</span>
-                          </div>
-                          <span className="font-mono text-base font-bold text-emerald-300">
-                            {r.averageScore} pts
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+              {displayCards.map((card) => (
+                <div key={card.eventId} className="festive-card festive-gold-border rounded-3xl p-6">
+                  <div className="font-mono text-xs uppercase tracking-widest text-gold">
+                    EVENT #{String(card.eventNumber || 0).padStart(2, '0')}
                   </div>
-                );
-              })}
+                  <h3 className="mt-1 font-display text-2xl font-bold text-white">{card.eventName}</h3>
+                  <div className="mt-4 space-y-3">
+                    {card.winners.map((w) => (
+                      <div
+                        key={w.id}
+                        className={`flex items-center justify-between rounded-2xl px-5 py-3.5 ${
+                          w.rank === 1
+                            ? 'border border-gold/50 bg-gold/15'
+                            : 'bg-surface-secondary/80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="font-display text-2xl font-bold text-gold">#{w.rank}</span>
+                          <span className="text-lg font-semibold text-white">{w.displayName}</span>
+                        </div>
+                        <span className="font-mono text-base font-bold text-emerald-300">
+                          {w.scoreLabel}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

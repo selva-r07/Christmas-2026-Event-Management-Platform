@@ -1,15 +1,28 @@
 import { useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { EventLifecycleStatus, EventRecord, ParticipationType } from '../types/christmas';
+import type {
+  EventLifecycleStatus,
+  EventRecord,
+  EventRound,
+  GenderCategory,
+  ParticipationType,
+} from '../types/christmas';
+
+type EventEditorRecord = EventRecord & {
+  genderCategory?: GenderCategory;
+  hasPrelims?: boolean;
+  activeRound?: EventRound;
+};
 
 export function EventsManagerView() {
   const { events, updateEvent } = usePlatform();
-  const [selectedId, setSelectedId] = useState(events[0]?.id || 'evt_01');
-  const current = events.find((e) => e.id === selectedId) || events[0];
-  const [draft, setDraft] = useState<EventRecord>(current);
+  const typedEvents = events as EventEditorRecord[];
+  const [selectedId, setSelectedId] = useState(typedEvents[0]?.id || 'evt_01');
+  const current = typedEvents.find((e) => e.id === selectedId) || typedEvents[0];
+  const [draft, setDraft] = useState<EventEditorRecord>(current);
 
-  const selectEvent = (ev: EventRecord) => {
+  const selectEvent = (ev: EventEditorRecord) => {
     setSelectedId(ev.id);
     setDraft(ev);
   };
@@ -18,8 +31,11 @@ export function EventsManagerView() {
     e.preventDefault();
     updateEvent({
       ...draft,
+      genderCategory: draft.genderCategory ?? 'open',
+      hasPrelims: Boolean(draft.hasPrelims),
+      activeRound: draft.hasPrelims ? (draft.activeRound ?? 'prelims') : 'finals',
       criteriaConfigVersion: draft.criteriaConfigVersion + 1,
-    });
+    } as EventRecord);
   };
 
   return (
@@ -28,7 +44,7 @@ export function EventsManagerView() {
       <div className="festive-card max-h-[75vh] overflow-y-auto rounded-2xl p-4 lg:col-span-4">
         <h3 className="font-display text-sm font-bold text-gold">23 Official Events</h3>
         <div className="mt-3 space-y-1.5">
-          {events.map((ev) => (
+          {typedEvents.map((ev) => (
             <button
               key={ev.id}
               onClick={() => selectEvent(ev)}
@@ -43,6 +59,20 @@ export function EventsManagerView() {
                 <span className="uppercase">{ev.status.replace('_', ' ')}</span>
               </div>
               <div className="mt-0.5 truncate font-semibold">{ev.name}</div>
+              <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                <span className="rounded bg-white/10 px-1.5 py-0.5 uppercase text-silver">
+                  {ev.genderCategory === 'boys'
+                    ? 'Boys Only'
+                    : ev.genderCategory === 'girls'
+                    ? 'Girls Only'
+                    : 'Open'}
+                </span>
+                {ev.hasPrelims && (
+                  <span className="rounded bg-emerald-950 px-1.5 py-0.5 uppercase text-emerald-300">
+                    {ev.activeRound || 'prelims'}
+                  </span>
+                )}
+              </div>
             </button>
           ))}
         </div>
@@ -98,6 +128,19 @@ export function EventsManagerView() {
           </div>
 
           <div>
+            <label className="block text-xs text-silver/80">Gender Category</label>
+            <select
+              value={draft.genderCategory ?? 'open'}
+              onChange={(e) => setDraft({ ...draft, genderCategory: e.target.value as GenderCategory })}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+            >
+              <option value="open">Open / Mixed</option>
+              <option value="boys">Boys Only</option>
+              <option value="girls">Girls Only</option>
+            </select>
+          </div>
+
+          <div>
             <label className="block text-xs text-silver/80">Event Status</label>
             <select
               value={draft.status}
@@ -111,7 +154,36 @@ export function EventsManagerView() {
             </select>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-silver">
+          {draft.hasPrelims && (
+            <div>
+              <label className="block text-xs text-silver/80">Active Round</label>
+              <select
+                value={draft.activeRound ?? 'prelims'}
+                onChange={(e) => setDraft({ ...draft, activeRound: e.target.value as EventRound })}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+              >
+                <option value="prelims">Prelims</option>
+                <option value="finals">Finals</option>
+              </select>
+            </div>
+          )}
+
+          <label className="flex items-center gap-2 text-xs text-silver sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={Boolean(draft.hasPrelims)}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  hasPrelims: e.target.checked,
+                  activeRound: e.target.checked ? 'prelims' : 'finals',
+                })
+              }
+            />
+            This event has Prelims &amp; Finals rounds
+          </label>
+
+          <label className="flex items-center gap-2 text-xs text-silver sm:col-span-2">
             <input
               type="checkbox"
               checked={draft.registrationOpen}
@@ -166,7 +238,7 @@ export function EventsManagerView() {
                     setDraft({ ...draft, criteria: copy });
                   }}
                   title="Max Marks"
-                  className="col-span-2 rounded-lg border border-white/10 bg-background px-2 py-1.5 text-xs text-white"
+                  className="col-span-2 rounded-lg border border-white/10 bg-background px-2.5 py-1.5 text-xs text-white"
                 />
                 <input
                   type="number"
@@ -179,7 +251,7 @@ export function EventsManagerView() {
                     setDraft({ ...draft, criteria: copy });
                   }}
                   title="Weight"
-                  className="col-span-2 rounded-lg border border-white/10 bg-background px-2 py-1.5 text-xs text-white"
+                  className="col-span-2 rounded-lg border border-white/10 bg-background px-2.5 py-1.5 text-xs text-white"
                 />
                 <button
                   type="button"

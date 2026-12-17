@@ -1,119 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null;
     }
-
-    function userEmail() {
-      return isSignedIn() ? request.auth.token.email.lower() : '';
-    }
-
     function isAdmin() {
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(userEmail())) ||
-        userEmail() == 'selvarejo118@gmail.com'
+        request.auth.token.email == 'selvarejo118@gmail.com' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
       );
     }
-
     function isJudge() {
-      return isSignedIn() && exists(/databases/$(database)/documents/judgesByEmail/$(userEmail()));
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'judge';
     }
 
-    function judgeDoc() {
-      return get(/databases/$(database)/documents/judgesByEmail/$(userEmail())).data;
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || request.auth.uid == userId;
     }
 
-    function isPlatformPaused() {
-      return exists(/databases/$(database)/documents/systemControls/global) &&
-        get(/databases/$(database)/documents/systemControls/global).data.fullPlatformPause == true;
-    }
-
-    function isFunctionStopped(fnKey) {
-      return exists(/databases/$(database)/documents/systemControls/global) &&
-        get(/databases/$(database)/documents/systemControls/global).data.stoppedFunctions[fnKey] == true;
-    }
-
-    // 1. Public Events (23 official events)
     match /events/{eventId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // 2. Public Announcements
-    match /announcements/{annId} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // 3. Published Results (strictly private until Admin approves & publishes)
-    match /results/{eventId} {
-      allow read: if isAdmin() || resource.data.isPublished == true;
-      allow write: if isAdmin();
-    }
-
-    // 4. Participant Registrations (private to owner, assigned judges, and admin)
     match /registrations/{regId} {
-      allow read: if isAdmin() ||
-        (isSignedIn() && resource.data.participantEmail == userEmail()) ||
-        (isJudge() && resource.data.eventId in judgeDoc().assignedEventIds);
-
-      allow create: if isSignedIn() &&
-        !isPlatformPaused() &&
-        !isFunctionStopped('registrations') &&
-        request.resource.data.participantEmail == userEmail() &&
-        request.resource.data.status == 'pending';
-
+      allow read: if true;
+      allow create: if isSignedIn();
       allow update, delete: if isAdmin();
     }
 
-    // 5. Judge Accounts & Attendance (3 independent judges)
-    match /judges/{judgeId} {
-      allow read: if isAdmin() || (isJudge() && resource.data.email == userEmail());
-      allow update: if isAdmin() || (
-        isJudge() &&
-        resource.data.email == userEmail() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendanceByEvent', 'updatedAt'])
-      );
-      allow create, delete: if isAdmin();
-    }
-
-    match /judgesByEmail/{emailKey} {
-      allow read: if isAdmin() || (isSignedIn() && emailKey == userEmail());
-      allow write: if isAdmin();
-    }
-
-    // 6. Independent Judge Evaluations (strict isolation: no judge can read/edit another judge's scores)
-    match /evaluations/{evalId} {
-      allow read: if isAdmin() || (isJudge() && resource.data.judgeEmail == userEmail());
-
-      allow create, update: if isJudge() &&
-        !isPlatformPaused() &&
-        !isFunctionStopped('judging') &&
-        request.resource.data.judgeEmail == userEmail() &&
-        request.resource.data.eventId in judgeDoc().assignedEventIds &&
-        (resource == null || resource.data.locked != true);
-
-      allow delete: if false; // Never delete evaluations; admin may reopen with audit log
-    }
-
-    // 7. Immutable Audit Logs (append-only)
-    match /auditLogs/{logId} {
-      allow read: if isAdmin();
-      allow create: if isSignedIn();
-      allow update, delete: if false;
-    }
-
-    // 8. Emergency Controls & System Config
-    match /systemControls/{docId} {
+    match /scores/{scoreId} {
       allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /admins/{emailKey} {
-      allow read: if isAdmin();
-      allow write: if isAdmin();
+      // Both Judges and Admins can submit/override scores; Admin can delete test data
+      allow create, update: if isJudge() || isAdmin();
+      allow delete: if isAdmin();
     }
   }
 }

@@ -1,8 +1,39 @@
-import { useState } from 'react';
-import { Award, CheckCircle2, Download, Eye, EyeOff, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Award, CheckCircle2, Download, Eye, EyeOff, RotateCcw, Save, Trophy } from 'lucide-react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import { usePlatform } from '../context/PlatformContext';
 import { exportEventResultsExcel } from '../utils/excelExport';
 import { computeEventRankings } from '../utils/scoring';
+import type { EventRecord } from '../types/christmas';
+
+type ManualResultsData = {
+  firstPlaceId?: string;
+  secondPlaceId?: string;
+  thirdPlaceId?: string;
+  firstPlaceName?: string;
+  secondPlaceName?: string;
+  thirdPlaceName?: string;
+  updatedBy: 'admin';
+  updatedAt: number;
+};
+
+type EventWithManualResults = EventRecord & {
+  manualResults?: ManualResultsData;
+};
+
+const getRegName = (reg: Record<string, unknown>): string => {
+  return (
+    (reg.teamName as string) ||
+    (reg.participantName as string) ||
+    (reg.displayName as string) ||
+    (reg.name as string) ||
+    (reg.fullName as string) ||
+    (reg.referenceId as string) ||
+    (reg.id as string) ||
+    'Participant'
+  );
+};
 
 export function ResultsApprovalView() {
   const {
@@ -13,13 +44,62 @@ export function ResultsApprovalView() {
     approveEventResult,
     togglePublishEventResult,
     reopenEvaluation,
+    updateEvent,
   } = usePlatform();
 
   const [selectedEventId, setSelectedEventId] = useState(events[0]?.id || 'evt_01');
-  const event = events.find((e) => e.id === selectedEventId) || events[0];
+  const event = (events.find((e) => e.id === selectedEventId) || events[0]) as EventWithManualResults;
   const savedResult = results[event.id];
   const livePreviewRankings = computeEventRankings(event, registrations, evaluations);
   const eventEvals = evaluations.filter((e) => e.eventId === event.id);
+  const eventRegistrations = registrations.filter((r) => r.eventId === event.id);
+
+  const [firstPlaceId, setFirstPlaceId] = useState('');
+  const [secondPlaceId, setSecondPlaceId] = useState('');
+  const [thirdPlaceId, setThirdPlaceId] = useState('');
+  const [savingManual, setSavingManual] = useState(false);
+
+  useEffect(() => {
+    setFirstPlaceId(event?.manualResults?.firstPlaceId || '');
+    setSecondPlaceId(event?.manualResults?.secondPlaceId || '');
+    setThirdPlaceId(event?.manualResults?.thirdPlaceId || '');
+  }, [event?.id, event?.manualResults]);
+
+  const handleSaveManualWinners = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingManual(true);
+    try {
+      const findName = (id: string) => {
+        if (!id) return '';
+        const reg = eventRegistrations.find((r) => r.id === id);
+        return reg ? getRegName(reg as unknown as Record<string, unknown>) : '';
+      };
+
+      const manualResults: ManualResultsData = {
+        firstPlaceId,
+        secondPlaceId,
+        thirdPlaceId,
+        firstPlaceName: findName(firstPlaceId),
+        secondPlaceName: findName(secondPlaceId),
+        thirdPlaceName: findName(thirdPlaceId),
+        updatedBy: 'admin',
+        updatedAt: Date.now(),
+      };
+
+      if (db) {
+        await updateDoc(doc(db, 'events', event.id), { manualResults });
+      }
+
+      updateEvent({
+        ...event,
+        manualResults,
+      } as EventRecord);
+
+      alert('Admin direct winners saved and live on Projector.');
+    } finally {
+      setSavingManual(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -67,6 +147,82 @@ export function ResultsApprovalView() {
           )}
         </div>
       </div>
+
+      {/* Admin Direct Result Entry (Manual Override) */}
+      <form onSubmit={handleSaveManualWinners} className="festive-card rounded-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-gold">
+            <Trophy className="h-5 w-5" />
+            <h3 className="font-display text-lg font-bold">Admin Direct Result Entry (Manual Override)</h3>
+          </div>
+          {event.manualResults?.firstPlaceId && (
+            <span className="rounded-full bg-emerald-950 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+              ADMIN OVERRIDE ACTIVE
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-silver/75">
+          Use this for track/knockout events or to directly set 1st, 2nd, and 3rd place winners without judge scores.
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="block text-xs text-gold">1st Place Winner</label>
+            <select
+              value={firstPlaceId}
+              onChange={(e) => setFirstPlaceId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+            >
+              <option value="">-- Select 1st Place --</option>
+              {eventRegistrations.map((reg) => (
+                <option key={reg.id} value={reg.id}>
+                  {getRegName(reg as unknown as Record<string, unknown>)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-silver">2nd Place Winner</label>
+            <select
+              value={secondPlaceId}
+              onChange={(e) => setSecondPlaceId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+            >
+              <option value="">-- Select 2nd Place --</option>
+              {eventRegistrations.map((reg) => (
+                <option key={reg.id} value={reg.id}>
+                  {getRegName(reg as unknown as Record<string, unknown>)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-amber-400">3rd Place Winner</label>
+            <select
+              value={thirdPlaceId}
+              onChange={(e) => setThirdPlaceId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+            >
+              <option value="">-- Select 3rd Place --</option>
+              {eventRegistrations.map((reg) => (
+                <option key={reg.id} value={reg.id}>
+                  {getRegName(reg as unknown as Record<string, unknown>)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingManual}
+          className="flex items-center gap-2 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-background hover:bg-gold-soft disabled:opacity-50"
+        >
+          <Save className="h-4 w-4" /> {savingManual ? 'Saving...' : 'Save Direct Winners'}
+        </button>
+      </form>
 
       {/* Computed Rankings */}
       <div className="festive-card rounded-2xl p-6">

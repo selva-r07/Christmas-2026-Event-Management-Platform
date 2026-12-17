@@ -1,23 +1,55 @@
 import { useState } from 'react';
 import { Award, CheckCircle2, Clock, Plus, Receipt, XCircle } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
+import type { EventRecord, GenderCategory } from '../types/christmas';
+
+type EventWithGender = EventRecord & {
+  genderCategory?: GenderCategory;
+};
 
 export function ParticipantDashboardView() {
   const { session, events, registrations, results, announcements, createRegistration } = usePlatform();
-  const [selectedEventId, setSelectedEventId] = useState(events[0]?.id || 'evt_01');
+  const typedEvents = events as EventWithGender[];
+
+  const [selectedEventId, setSelectedEventId] = useState(typedEvents[0]?.id || 'evt_01');
+  const [participantGender, setParticipantGender] = useState<'male' | 'female' | ''>('');
+  const [genderError, setGenderError] = useState('');
   const [phone, setPhone] = useState('');
   const [teamName, setTeamName] = useState('');
   const [teamMembersText, setTeamMembersText] = useState('');
 
-  const selectedEvent = events.find((e) => e.id === selectedEventId);
+  const selectedEvent = typedEvents.find((e) => e.id === selectedEventId);
   const myRegs = registrations.filter(
     (r) => r.participantEmail.toLowerCase() === (session?.email || '').toLowerCase()
   );
   const publishedResults = Object.values(results).filter((r) => r.isPublished);
 
+  const getGenderLabel = (cat?: GenderCategory) => {
+    if (cat === 'boys') return 'Boys Only';
+    if (cat === 'girls') return 'Girls Only';
+    return 'Open / Mixed';
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setGenderError('');
     if (!session || !selectedEvent) return;
+
+    if (!participantGender) {
+      setGenderError('Please select your gender before registering.');
+      return;
+    }
+
+    if (selectedEvent.genderCategory === 'boys' && participantGender !== 'male') {
+      setGenderError('This event is for Boys Only.');
+      return;
+    }
+
+    if (selectedEvent.genderCategory === 'girls' && participantGender !== 'female') {
+      setGenderError('This event is for Girls Only.');
+      return;
+    }
+
     const members = teamMembersText
       .split(',')
       .map((m) => m.trim())
@@ -54,12 +86,15 @@ export function ParticipantDashboardView() {
               <label className="block text-xs text-silver/80">Select Official Event</label>
               <select
                 value={selectedEventId}
-                onChange={(e) => setSelectedEventId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedEventId(e.target.value);
+                  setGenderError('');
+                }}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
               >
-                {events.map((ev) => (
+                {typedEvents.map((ev) => (
                   <option key={ev.id} value={ev.id}>
-                    #{String(ev.eventNumber).padStart(2, '0')} — {ev.name} ({ev.participationType.toUpperCase()})
+                    #{String(ev.eventNumber).padStart(2, '0')} — {ev.name} ({ev.participationType.toUpperCase()} · {getGenderLabel(ev.genderCategory)})
                   </option>
                 ))}
               </select>
@@ -67,11 +102,39 @@ export function ParticipantDashboardView() {
 
             {selectedEvent && (
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/40 p-3 text-xs text-emerald-200">
-                <div>
-                  Mode: <strong className="uppercase">{selectedEvent.participationType}</strong>
-                  {selectedEvent.participationType === 'team' && ` (Max ${selectedEvent.maxTeamSize} members)`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Mode: <strong className="uppercase">{selectedEvent.participationType}</strong>
+                    {selectedEvent.participationType === 'team' && ` (Max ${selectedEvent.maxTeamSize} members)`}
+                  </span>
+                  <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] uppercase text-gold">
+                    {getGenderLabel(selectedEvent.genderCategory)}
+                  </span>
                 </div>
                 <div className="mt-1 text-silver/75">{selectedEvent.eligibilityNote}</div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs text-silver/80">Participant Gender</label>
+              <select
+                required
+                value={participantGender}
+                onChange={(e) => {
+                  setParticipantGender(e.target.value as 'male' | 'female' | '');
+                  setGenderError('');
+                }}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
+              >
+                <option value="">-- Select Gender --</option>
+                <option value="male">Male (Boys)</option>
+                <option value="female">Female (Girls)</option>
+              </select>
+            </div>
+
+            {genderError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+                {genderError}
               </div>
             )}
 
@@ -138,7 +201,7 @@ export function ParticipantDashboardView() {
           ) : (
             <div className="mt-4 space-y-3">
               {myRegs.map((reg) => {
-                const evt = events.find((e) => e.id === reg.eventId);
+                const evt = typedEvents.find((e) => e.id === reg.eventId);
                 return (
                   <div key={reg.id} className="rounded-xl border border-white/10 bg-surface-secondary/70 p-4">
                     <div className="flex items-center justify-between gap-2">
@@ -199,7 +262,7 @@ export function ParticipantDashboardView() {
           ) : (
             <div className="mt-3 space-y-3">
               {publishedResults.map((res) => {
-                const evt = events.find((e) => e.id === res.eventId);
+                const evt = typedEvents.find((e) => e.id === res.eventId);
                 return (
                   <div key={res.eventId} className="rounded-xl bg-surface-secondary/60 p-3.5">
                     <div className="text-sm font-semibold text-white">{evt?.name}</div>

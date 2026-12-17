@@ -96,3 +96,40 @@ export function computeEventRankings(
 
   return ranked;
 }
+
+import type { EventItem, EventRound, JudgeScore, Registration } from '../types/christmas';
+
+export function calculateLeaderboard(
+  event: EventItem,
+  registrations: Registration[],
+  scores: JudgeScore[],
+  round: EventRound = event.activeRound
+) {
+  // 1. Filter participants: if Finals on a Prelims event, only include qualified participants
+  const eligible = registrations.filter((reg) => {
+    if (reg.eventId !== event.id) return false;
+    if (event.hasPrelims && round === 'finals') {
+      return reg.qualifiedForFinals === true;
+    }
+    return true;
+  });
+
+  // 2. Compute dynamic average across ANY number of judges (1, 3, 5, etc.)
+  return eligible
+    .map((reg) => {
+      const regScores = scores.filter(
+        (s) => s.eventId === event.id && s.registrationId === reg.id && s.round === round
+      );
+      const judgeCount = regScores.length;
+      const sum = regScores.reduce((acc, s) => acc + s.totalScore, 0);
+      const averageScore = judgeCount > 0 ? Number((sum / judgeCount).toFixed(2)) : 0;
+
+      return {
+        registration: reg,
+        judgeCount,
+        averageScore,
+        scores: regScores,
+      };
+    })
+    .sort((a, b) => b.averageScore - a.averageScore);
+}
