@@ -399,7 +399,7 @@ export function StudentsView() {
             return (
               <article
                 key={student.id}
-                className="apple-card rounded-[18px] p-5 flex flex-col justify-between gap-4"
+                className="apple-card card-flow rounded-[18px] p-5 flex flex-col justify-between gap-4"
               >
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-start justify-between gap-3">
@@ -410,7 +410,7 @@ export function StudentsView() {
                         </span>
                         <span className="text-white/20">·</span>
                         <span
-                          className={`inline-flex items-center gap-1 font-medium ${
+                          className={`badge-glow inline-flex items-center gap-1 font-medium ${
                             student.registrationStatus === 'Registered'
                               ? 'text-success'
                               : 'text-warning'

@@ -223,6 +223,97 @@
   }
 }
 
+/* Halo running glow: pulsing ring around turn-on gate buttons while the
+   process is running (busy) or the gate is ON, so it is easy to notice. */
+@keyframes haloPulseBlue {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(10, 132, 255, 0.55), 0 0 18px 2px rgba(10, 132, 255, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(10, 132, 255, 0), 0 0 32px 6px rgba(10, 132, 255, 0.55);
+  }
+}
+
+@keyframes haloPulseGreen {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.5), 0 0 16px 2px rgba(48, 209, 88, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(48, 209, 88, 0), 0 0 30px 6px rgba(48, 209, 88, 0.5);
+  }
+}
+
+.halo-running-blue {
+  animation: haloPulseBlue 1.6s ease-in-out infinite;
+}
+
+.halo-running-green {
+  animation: haloPulseGreen 1.6s ease-in-out infinite;
+}
+
+/* Flowing hover effect for cards: gentle lift, blue border/shadow wash and
+   a light line sweeping along the top edge. */
+.card-flow {
+  position: relative;
+  transition:
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.card-flow:hover {
+  transform: translateY(-3px);
+  border-color: rgba(10, 132, 255, 0.45) !important;
+  box-shadow:
+    0 16px 44px rgba(10, 132, 255, 0.18),
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.card-flow::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, rgba(10, 132, 255, 0.75), transparent);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.card-flow:hover::after {
+  opacity: 1;
+}
+
+/* Small badge hover glow */
+.badge-glow {
+  transition:
+    filter 0.25s ease,
+    text-shadow 0.25s ease;
+}
+
+.badge-glow:hover {
+  filter: drop-shadow(0 0 6px currentColor);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo-running-blue,
+  .halo-running-green {
+    animation: none;
+  }
+  .card-flow {
+    transition: none;
+  }
+  .card-flow:hover {
+    transform: none;
+  }
+  .card-flow::after {
+    display: none;
+  }
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
