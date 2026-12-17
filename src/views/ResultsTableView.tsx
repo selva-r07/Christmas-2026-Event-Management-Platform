@@ -6,6 +6,7 @@ import {
   FileText,
   Filter,
   Loader2,
+  Printer,
   RotateCcw,
   Search,
   Table2,
@@ -187,7 +188,7 @@ export function ResultsTableView() {
     () =>
       selectedReview?.evaluationOpen === true ||
       (selectedReview ? evaluations.some((e) => e.reviewId === selectedReview.id) : false),
-    [activeBatch, evaluations, selectedReview]
+    [evaluations, selectedReview]
   );
 
   const filteredRows = useMemo(() => {
@@ -548,6 +549,17 @@ export function ResultsTableView() {
 
           <button
             type="button"
+            disabled={activeFilteredCount === 0}
+            onClick={() => window.print()}
+            className="apple-btn-secondary min-h-[40px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
+            title="Print cleanly on A4 Landscape"
+          >
+            <Printer className="w-4 h-4 text-[#0A84FF]" />
+            <span>Print A4</span>
+          </button>
+
+          <button
+            type="button"
             disabled={activeFilteredCount === 0 || exportingType !== null}
             onClick={() => void handleExportExcel()}
             className="apple-btn-secondary min-h-[40px] px-3.5 rounded-[10px] text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
@@ -575,6 +587,38 @@ export function ResultsTableView() {
           </button>
         </div>
       </div>
+
+      {/* Institutional Header visible only in A4 Print */}
+      {selectedReview && (
+        <div className="hidden print:block border-b-2 border-slate-800 pb-2 mb-1 text-slate-900">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-[8.5pt] font-bold uppercase tracking-wider text-slate-600">
+                Loyola College (Autonomous), Chennai · Department of Data Science
+              </p>
+              <h2 className="text-[13pt] font-bold text-slate-950">
+                {viewMode === 'cumulative'
+                  ? 'Cumulative Evaluation Results Sheet (All Reviews)'
+                  : `${selectedReview.title} — Evaluation Results Sheet`}
+              </h2>
+            </div>
+            <div className="text-right text-[8.5pt] text-slate-700">
+              <p className="font-semibold">
+                {activeBatch.name} ({activeBatch.program})
+              </p>
+              <p>
+                Max: {formatScore(baseMaxMarks)} · Final Scale: /{formatScore(roundTotal)} · Rows:{' '}
+                {activeFilteredCount}
+              </p>
+            </div>
+          </div>
+          {filterSummaryText && (
+            <p className="text-[8pt] text-slate-600 mt-1">
+              Applied Filters: {filterSummaryText}
+            </p>
+          )}
+        </div>
+      )}
 
       {!selectedReview ? (
         <div className="apple-card rounded-[20px] p-10 text-center flex flex-col items-center gap-3">
@@ -863,16 +907,21 @@ export function ResultsTableView() {
                               </td>
                               <td className="py-2.5 px-3 whitespace-nowrap">
                                 {docsCount > 0 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDocsModalStudent(row.student)}
-                                    className="inline-flex items-center gap-1 rounded-[8px] bg-[#0A84FF]/15 border border-[#0A84FF]/30 px-2 py-1 text-[11.5px] font-medium text-[#0A84FF] hover:bg-[#0A84FF]/25 no-print"
-                                  >
-                                    <FileText className="w-3 h-3" />
-                                    <span>
-                                      {docsCount} {docsCount === 1 ? 'file' : 'files'}
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDocsModalStudent(row.student)}
+                                      className="inline-flex items-center gap-1 rounded-[8px] bg-[#0A84FF]/15 border border-[#0A84FF]/30 px-2 py-1 text-[11.5px] font-medium text-[#0A84FF] hover:bg-[#0A84FF]/25 no-print"
+                                    >
+                                      <FileText className="w-3 h-3" />
+                                      <span>
+                                        {docsCount} {docsCount === 1 ? 'file' : 'files'}
+                                      </span>
+                                    </button>
+                                    <span className="hidden print:inline text-slate-800 font-mono">
+                                      {docsCount}
                                     </span>
-                                  </button>
+                                  </>
                                 ) : (
                                   <span className="text-text-secondary">—</span>
                                 )}
@@ -1051,17 +1100,22 @@ export function ResultsTableView() {
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               {row.totalDocsCount > 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setDocsModalStudent(row.student)}
-                                  className="inline-flex items-center gap-1 rounded-[8px] bg-[#0A84FF]/15 border border-[#0A84FF]/30 px-2 py-1 text-[11.5px] font-medium text-[#0A84FF] hover:bg-[#0A84FF]/25 no-print"
-                                >
-                                  <FileText className="w-3 h-3" />
-                                  <span>
-                                    {row.totalDocsCount}{' '}
-                                    {row.totalDocsCount === 1 ? 'file' : 'files'}
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDocsModalStudent(row.student)}
+                                    className="inline-flex items-center gap-1 rounded-[8px] bg-[#0A84FF]/15 border border-[#0A84FF]/30 px-2 py-1 text-[11.5px] font-medium text-[#0A84FF] hover:bg-[#0A84FF]/25 no-print"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    <span>
+                                      {row.totalDocsCount}{' '}
+                                      {row.totalDocsCount === 1 ? 'file' : 'files'}
+                                    </span>
+                                  </button>
+                                  <span className="hidden print:inline text-slate-800 font-mono">
+                                    {row.totalDocsCount}
                                   </span>
-                                </button>
+                                </>
                               ) : (
                                 <span className="text-text-secondary">—</span>
                               )}

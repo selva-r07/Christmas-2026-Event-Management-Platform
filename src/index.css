@@ -453,37 +453,58 @@
     display: none !important;
   }
 
+  html,
   body,
   .print-reset {
+    width: 100% !important;
+    height: auto !important;
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #0f172a !important;
     background-image: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
   }
 
   .print-card,
   .apple-card,
   .apple-glass {
     background: #ffffff !important;
-    color: #111827 !important;
-    border: 1px solid #d1d5db !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
     box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-radius: 6px !important;
   }
 
   @page {
     size: A4 landscape;
-    margin: 10mm;
+    margin: 9mm;
   }
 
   .all-teams-print-table {
     width: 100% !important;
     overflow: visible !important;
+    padding: 8px !important;
     border-radius: 0 !important;
+  }
+
+  .all-teams-print-table > div {
+    overflow: visible !important;
   }
 
   .all-teams-print-table table {
     width: 100% !important;
     table-layout: auto !important;
-    font-size: 8pt !important;
+    border-collapse: collapse !important;
+    font-size: 7pt !important;
+    line-height: 1.25 !important;
   }
 
   .all-teams-print-table thead {
@@ -497,19 +518,36 @@
 
   .all-teams-print-table th,
   .all-teams-print-table td {
-    color: #111827 !important;
-    border-color: #cbd5e1 !important;
-    padding: 4px 5px !important;
+    position: static !important;
+    left: auto !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    padding: 3.5px 4px !important;
     white-space: normal !important;
-    vertical-align: top !important;
+    word-break: break-word !important;
+    vertical-align: middle !important;
+    max-width: none !important;
+  }
+
+  .all-teams-print-table td {
+    background: transparent !important;
+  }
+
+  .all-teams-print-table .truncate {
+    max-width: none !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
   }
 
   .all-teams-print-table th {
     background: #e2e8f0 !important;
     color: #0f172a !important;
+    font-weight: 700 !important;
+    font-size: 6.5pt !important;
   }
 
-  .all-teams-print-table tr:nth-child(even) {
+  .all-teams-print-table tbody tr:nth-child(even) {
     background: #f8fafc !important;
   }
 }
