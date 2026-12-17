@@ -147,7 +147,7 @@ export function QrLinksView() {
                 activeBatch.registrationLinkOpen
                   ? 'bg-danger/20 text-danger border border-danger/30 hover:bg-danger/30'
                   : 'apple-btn-primary'
-              } ${busy || activeBatch.registrationLinkOpen ? 'halo-running-blue' : ''}`}
+              } ${busy || activeBatch.registrationLinkOpen ? 'halo-btn-running' : ''}`}
             >
               <Power className="w-4 h-4" />
               <span>{activeBatch.registrationLinkOpen ? 'Turn OFF' : 'Turn ON'}</span>

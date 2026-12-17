@@ -223,34 +223,72 @@
   }
 }
 
-/* Halo running glow: pulsing ring around turn-on gate buttons while the
-   process is running (busy) or the gate is ON, so it is easy to notice. */
-@keyframes haloPulseBlue {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(10, 132, 255, 0.55), 0 0 18px 2px rgba(10, 132, 255, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgba(10, 132, 255, 0), 0 0 32px 6px rgba(10, 132, 255, 0.55);
+/* Halo running glow (same design language as HaloPolishedNotification):
+   a multi-colour conic ring rotating around turn-on gate buttons while the
+   process is running (busy) or the gate is ON, with a soft blurred glow. */
+@property --halo-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes haloSpin {
+  to {
+    --halo-angle: 360deg;
   }
 }
 
-@keyframes haloPulseGreen {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.5), 0 0 16px 2px rgba(48, 209, 88, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgba(48, 209, 88, 0), 0 0 30px 6px rgba(48, 209, 88, 0.5);
-  }
+.halo-btn-running {
+  position: relative;
+  isolation: isolate;
 }
 
-.halo-running-blue {
-  animation: haloPulseBlue 1.6s ease-in-out infinite;
+.halo-btn-running::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--halo-angle),
+    #0a84ff,
+    #bf5af2,
+    #ff375f,
+    #ff9500,
+    #30d158,
+    #0a84ff
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: haloSpin 2.4s linear infinite;
+  pointer-events: none;
 }
 
-.halo-running-green {
-  animation: haloPulseGreen 1.6s ease-in-out infinite;
+.halo-btn-running::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--halo-angle),
+    rgba(10, 132, 255, 0.55),
+    rgba(191, 90, 242, 0.55),
+    rgba(255, 55, 95, 0.5),
+    rgba(255, 149, 0, 0.5),
+    rgba(48, 209, 88, 0.5),
+    rgba(10, 132, 255, 0.55)
+  );
+  filter: blur(9px);
+  opacity: 0.75;
+  animation: haloSpin 2.4s linear infinite;
+  pointer-events: none;
+  z-index: -1;
 }
 
 /* Flowing hover effect for cards: gentle lift, blue border/shadow wash and
@@ -299,8 +337,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .halo-running-blue,
-  .halo-running-green {
+  .halo-btn-running::before,
+  .halo-btn-running::after {
     animation: none;
   }
   .card-flow {

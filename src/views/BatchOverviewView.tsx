@@ -182,7 +182,7 @@ export function BatchOverviewView() {
               activeBatch.evaluationOpen
                 ? 'bg-danger/20 text-danger border border-danger/30 hover:bg-danger/30'
                 : 'apple-btn-primary'
-            } ${evalBusy || activeBatch.evaluationOpen ? 'halo-running-blue' : ''}`}
+            } ${evalBusy || activeBatch.evaluationOpen ? 'halo-btn-running' : ''}`}
           >
             {evalBusy && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />}
             <span>{activeBatch.evaluationOpen ? 'Turn Evaluation OFF' : 'Turn Evaluation ON'}</span>
@@ -218,7 +218,7 @@ export function BatchOverviewView() {
             type="button"
             disabled={sessionBusy}
             onClick={() => void handleToggleSession()}
-            className={`apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50 ${sessionBusy || activeBatch.adminSessionActive ? 'halo-running-green' : ''}`}
+            className={`apple-btn-secondary min-h-[40px] px-4 rounded-[10px] text-[13px] font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50 ${sessionBusy || activeBatch.adminSessionActive ? 'halo-btn-running' : ''}`}
           >
             {sessionBusy && <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" />}
             <span>{activeBatch.adminSessionActive ? 'Pause Staff Login' : 'Allow Staff Login'}</span>
