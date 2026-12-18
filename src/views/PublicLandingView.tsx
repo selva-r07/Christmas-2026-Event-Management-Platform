@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Award, Calendar, LogIn, Megaphone, MonitorPlay, Shield, Sparkles, Users } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { JudgeSlotId, UserRole } from '../types/christmas';
+import type { UserRole } from '../types/christmas';
 
 export function PublicLandingView() {
   const {
@@ -19,21 +19,45 @@ export function PublicLandingView() {
   const [selectedRole, setSelectedRole] = useState<Exclude<UserRole, 'public'>>('participant');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [judgeSlot, setJudgeSlot] = useState<JudgeSlotId>('j1');
+  const [authError, setAuthError] = useState('');
 
   const publishedResults = Object.values(results).filter((r) => r.isPublished);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedRole === 'judge') {
-      const slot = judges.find((j) => j.id === judgeSlot);
-      loginWithRole('judge', slot?.email || `${judgeSlot}@christmas2026.local`, slot?.name || 'Judge', judgeSlot);
-    } else if (selectedRole === 'admin') {
-      loginWithRole('admin', email || 'admin@christmas2026.local', name || 'Programme Admin');
-    } else {
-      if (!email.trim() || !name.trim()) return;
-      loginWithRole('participant', email, name);
+    setAuthError('');
+
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim();
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Please enter a valid email address.');
+      return;
     }
+
+    if (selectedRole === 'participant') {
+      if (!cleanName) {
+        setAuthError('Please enter your full name.');
+        return;
+      }
+      loginWithRole('participant', cleanEmail, cleanName);
+      setAuthModalOpen(false);
+      return;
+    }
+
+    if (selectedRole === 'judge') {
+      const matchedJudge = judges.find((j) => j.email.toLowerCase() === cleanEmail);
+      if (!matchedJudge) {
+        setAuthError('This email is not registered as an assigned Judge.');
+        return;
+      }
+      loginWithRole('judge', cleanEmail, matchedJudge.name, matchedJudge.id);
+      setAuthModalOpen(false);
+      return;
+    }
+
+    // Admin login — verified strictly against PRIMARY_ADMIN_EMAIL inside PlatformContext
+    loginWithRole('admin', cleanEmail, cleanName || 'Programme Admin');
     setAuthModalOpen(false);
   };
 
@@ -65,7 +89,10 @@ export function PublicLandingView() {
               <span className="hidden sm:inline">Projector Display</span>
             </button>
             <button
-              onClick={() => setAuthModalOpen(true)}
+              onClick={() => {
+                setAuthError('');
+                setAuthModalOpen(true);
+              }}
               className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-emerald-500"
             >
               <LogIn className="h-4 w-4" />
@@ -97,6 +124,7 @@ export function PublicLandingView() {
             <button
               onClick={() => {
                 setSelectedRole('participant');
+                setAuthError('');
                 setAuthModalOpen(true);
               }}
               className="rounded-xl bg-gold px-6 py-3 text-sm font-bold text-background shadow-lg hover:bg-gold-soft"
@@ -211,7 +239,7 @@ export function PublicLandingView() {
         </div>
       </section>
 
-      {/* Role Sign-In Modal */}
+      {/* Strict Role Sign-In Modal */}
       {authModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="festive-card festive-gold-border w-full max-w-md rounded-2xl p-6">
@@ -230,7 +258,10 @@ export function PublicLandingView() {
                 <button
                   key={r}
                   type="button"
-                  onClick={() => setSelectedRole(r)}
+                  onClick={() => {
+                    setSelectedRole(r);
+                    setAuthError('');
+                  }}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold uppercase ${
                     selectedRole === r
                       ? 'border-gold bg-gold/20 text-gold-soft'
@@ -245,53 +276,55 @@ export function PublicLandingView() {
             </div>
 
             <form onSubmit={handleLogin} className="mt-4 space-y-3">
-              {selectedRole === 'judge' ? (
+              {selectedRole === 'participant' && (
                 <div>
-                  <label className="block text-xs text-silver/80">Select Judge Account (3 Independent Accounts)</label>
-                  <select
-                    value={judgeSlot}
-                    onChange={(e) => setJudgeSlot(e.target.value as JudgeSlotId)}
+                  <label className="block text-xs text-silver/80">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter your full name"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setAuthError('');
+                    }}
                     className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
-                  >
-                    {judges.map((j) => (
-                      <option key={j.id} value={j.id}>
-                        {j.name} ({j.email})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
-              ) : (
-                <>
-                  <div>
-                    <label className="block text-xs text-silver/80">Full Name</label>
-                    <input
-                      type="text"
-                      required={selectedRole === 'participant'}
-                      placeholder={selectedRole === 'admin' ? 'Programme Admin' : 'Your full name'}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-silver/80">Email Address</label>
-                    <input
-                      type="email"
-                      required={selectedRole === 'participant'}
-                      placeholder={selectedRole === 'admin' ? 'admin@christmas2026.local' : 'you@example.com'}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
-                    />
-                  </div>
-                </>
+              )}
+
+              <div>
+                <label className="block text-xs text-silver/80">
+                  {selectedRole === 'judge'
+                    ? 'Registered Judge Email'
+                    : selectedRole === 'admin'
+                    ? 'Authorized Admin Email'
+                    : 'Email Address'}
+                </label>
+                <input
+                  type="email"
+                  required
+                  placeholder="Enter your email address"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setAuthError('');
+                  }}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
+                />
+              </div>
+
+              {authError && (
+                <div className="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+                  {authError}
+                </div>
               )}
 
               <button
                 type="submit"
                 className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
               >
-                Continue as {selectedRole.toUpperCase()}
+                Sign In as {selectedRole.toUpperCase()}
               </button>
             </form>
 

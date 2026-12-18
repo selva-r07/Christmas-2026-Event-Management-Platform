@@ -6,6 +6,142 @@ import type {
   ParticipantRegistration,
 } from '../types/christmas';
 
+type EventWithManualResults = EventRecord & {
+  manualResults?: {
+    firstPlaceId?: string;
+    secondPlaceId?: string;
+    thirdPlaceId?: string;
+    firstPlaceName?: string;
+    secondPlaceName?: string;
+    thirdPlaceName?: string;
+  };
+};
+
+function getWinnerRegistrationIdsByEvent(
+  events: EventRecord[],
+  results: Record<string, EventResultRecord>
+): Map<string, Set<string>> {
+  const winnersByEvent = new Map<string, Set<string>>();
+
+  for (const ev of events as EventWithManualResults[]) {
+    const set = new Set<string>();
+    const manual = ev.manualResults;
+
+    if (manual?.firstPlaceId || manual?.secondPlaceId || manual?.thirdPlaceId) {
+      if (manual.firstPlaceId) set.add(manual.firstPlaceId);
+      if (manual.secondPlaceId) set.add(manual.secondPlaceId);
+      if (manual.thirdPlaceId) set.add(manual.thirdPlaceId);
+    } else {
+      const res = results[ev.id];
+      if (res?.rankings?.length) {
+        res.rankings.slice(0, 3).forEach((r) => set.add(r.registrationId));
+      }
+    }
+
+    winnersByEvent.set(ev.id, set);
+  }
+
+  return winnersByEvent;
+}
+
+export function exportAllWinnersExcel(
+  events: EventRecord[],
+  results: Record<string, EventResultRecord>,
+  registrations: ParticipantRegistration[]
+) {
+  const regById = new Map(registrations.map((r) => [r.id, r]));
+  const rows: Record<string, string | number>[] = [];
+
+  for (const ev of events as EventWithManualResults[]) {
+    const manual = ev.manualResults;
+
+    if (manual?.firstPlaceId || manual?.secondPlaceId || manual?.thirdPlaceId) {
+      const slots = [
+        { rank: 1, id: manual.firstPlaceId, name: manual.firstPlaceName },
+        { rank: 2, id: manual.secondPlaceId, name: manual.secondPlaceName },
+        { rank: 3, id: manual.thirdPlaceId, name: manual.thirdPlaceName },
+      ];
+
+      for (const s of slots) {
+        if (!s.id) continue;
+        const reg = regById.get(s.id);
+        rows.push({
+          'Event #': ev.eventNumber,
+          'Event Name': ev.name,
+          Rank: s.rank,
+          'Registration ID': reg?.referenceId || s.id,
+          'Winner Name / Team': s.name || reg?.teamName || reg?.participantName || s.id,
+          Email: reg?.participantEmail || '-',
+          Phone: reg?.phone || '-',
+          Source: 'Admin Direct Entry',
+        });
+      }
+    } else {
+      const res = results[ev.id];
+      if (res?.rankings?.length) {
+        for (const r of res.rankings.slice(0, 3)) {
+          const reg = regById.get(r.registrationId);
+          rows.push({
+            'Event #': ev.eventNumber,
+            'Event Name': ev.name,
+            Rank: r.rank,
+            'Registration ID': r.referenceId,
+            'Winner Name / Team': r.displayName,
+            Email: reg?.participantEmail || '-',
+            Phone: reg?.phone || '-',
+            Source: `Judge Score (${r.averageScore}/${r.maxPossibleScore})`,
+          });
+        }
+      }
+    }
+  }
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(
+    rows.length > 0 ? rows : [{ Message: 'No winners recorded yet.' }]
+  );
+  XLSX.utils.book_append_sheet(wb, ws, 'All Events Winners');
+  XLSX.writeFile(wb, 'Christmas2026_All_Events_Winners.xlsx');
+}
+
+export function exportAllParticipantsExcel(
+  events: EventRecord[],
+  results: Record<string, EventResultRecord>,
+  registrations: ParticipantRegistration[]
+) {
+  const eventMap = new Map(events.map((e) => [e.id, e]));
+  const winnersByEvent = getWinnerRegistrationIdsByEvent(events, results);
+
+  // Exclude anyone who won 1st, 2nd, or 3rd place in their event
+  const nonWinnerParticipants = registrations.filter((r) => {
+    const winnerSet = winnersByEvent.get(r.eventId);
+    return !winnerSet?.has(r.id);
+  });
+
+  const rows = nonWinnerParticipants.map((r) => {
+    const ev = eventMap.get(r.eventId);
+    return {
+      'Event #': ev?.eventNumber ?? '-',
+      'Event Name': ev?.name || r.eventId,
+      'Reference ID': r.referenceId,
+      Type: r.participationType,
+      'Participant Name': r.participantName,
+      'Team Name': r.teamName || '-',
+      Email: r.participantEmail,
+      Phone: r.phone,
+      Status: r.status,
+      'Registered At': r.createdAtIso,
+    };
+  });
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(
+    rows.length > 0 ? rows : [{ Message: 'No non-winning participants found.' }]
+  );
+  XLSX.utils.book_append_sheet(wb, ws, 'Participants (No Winners)');
+  XLSX.writeFile(wb, 'Christmas2026_All_Events_Participants_Only.xlsx');
+}
+
 export function exportEventResultsExcel(
   event: EventRecord,
   result: EventResultRecord,

@@ -3,7 +3,11 @@ import { Award, CheckCircle2, Download, Eye, EyeOff, RotateCcw, Save, Trophy } f
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { usePlatform } from '../context/PlatformContext';
-import { exportEventResultsExcel } from '../utils/excelExport';
+import {
+  exportAllParticipantsExcel,
+  exportAllWinnersExcel,
+  exportEventResultsExcel,
+} from '../utils/excelExport';
 import { computeEventRankings } from '../utils/scoring';
 import type { EventRecord } from '../types/christmas';
 
@@ -142,9 +146,23 @@ export function ResultsApprovalView() {
               onClick={() => exportEventResultsExcel(event, savedResult, evaluations, registrations)}
               className="flex items-center gap-1.5 rounded-xl border border-gold/30 bg-surface-secondary px-3.5 py-2 text-xs font-semibold text-gold-soft"
             >
-              <Download className="h-4 w-4" /> Export Excel
+              <Download className="h-4 w-4" /> Export This Event
             </button>
           )}
+
+          <button
+            onClick={() => exportAllWinnersExcel(events, results, registrations)}
+            className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/15 px-3.5 py-2 text-xs font-semibold text-gold hover:bg-gold/25"
+          >
+            <Download className="h-4 w-4" /> All Events Winners (Excel)
+          </button>
+
+          <button
+            onClick={() => exportAllParticipantsExcel(events, results, registrations)}
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/60"
+          >
+            <Download className="h-4 w-4" /> All Participants Only (Excel)
+          </button>
         </div>
       </div>
 

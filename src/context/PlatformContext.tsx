@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   INITIAL_ANNOUNCEMENTS,
@@ -143,6 +143,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [evaluations, setEvaluations] = useState<JudgeEvaluation[]>([]);
   const [session, setSession] = useState<SessionUser | null>(null);
+  const [activeSessionToken, setActiveSessionToken] = useState<string | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTabId>('monitoring');
   const [projectorMode, setProjectorMode] = useState<boolean>(() => {
     try {
@@ -200,6 +201,64 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Register a unique session token for single-device enforcement
+  const registerSingleDeviceSession = useCallback(async (email: string, role: string) => {
+    const token =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    setActiveSessionToken(token);
+    try {
+      localStorage.setItem(`active_session_${email}`, token);
+    } catch {
+      // ignore
+    }
+    if (isFirebaseConfigured && db) {
+      try {
+        await setDoc(
+          doc(db, 'active_sessions', email),
+          { token, role, updatedAt: Date.now() },
+          { merge: true }
+        );
+      } catch {
+        // ignore if Firestore rules block
+      }
+    }
+  }, []);
+
+  // Automatically sign out this device if the same account logs in elsewhere
+  useEffect(() => {
+    if (!session?.email || !activeSessionToken) return;
+    const email = session.email.toLowerCase();
+
+    let unsubFirestore: (() => void) | undefined;
+    if (isFirebaseConfigured && db) {
+      unsubFirestore = onSnapshot(doc(db, 'active_sessions', email), (snap) => {
+        const data = snap.data() as { token?: string } | undefined;
+        if (data?.token && data.token !== activeSessionToken) {
+          setSession(null);
+          setActiveSessionToken(null);
+          if (auth) void signOut(auth);
+          showToast('Signed out: This account was logged in on another device.', 'warning');
+        }
+      });
+    }
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === `active_session_${email}` && e.newValue && e.newValue !== activeSessionToken) {
+        setSession(null);
+        setActiveSessionToken(null);
+        showToast('Signed out: This account was opened in another tab.', 'warning');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      if (unsubFirestore) unsubFirestore();
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [activeSessionToken, session?.email, showToast]);
+
   const appendAudit = useCallback(
     (action: AuditAction, target: string, reason?: string, metadata?: string, actorOverride?: SessionUser | null) => {
       const actor = actorOverride ?? session;
@@ -224,11 +283,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const loginWithRole = useCallback(
     (role: Exclude<UserRole, 'public'>, email: string, name: string, judgeSlotId?: JudgeSlotId) => {
       const cleanEmail = email.trim().toLowerCase();
-      let resolvedJudgeSlot = judgeSlotId;
-      if (role === 'judge' && !resolvedJudgeSlot) {
-        const match = state.judges.find((j) => j.email.toLowerCase() === cleanEmail);
-        resolvedJudgeSlot = match?.id ?? 'j1';
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        showToast('Please enter a valid email address to sign in.', 'warning');
+        return;
       }
+
+      if (role === 'admin' && cleanEmail !== PRIMARY_ADMIN_EMAIL.toLowerCase()) {
+        showToast('Unauthorized email for Admin access.', 'warning');
+        return;
+      }
+
+      let resolvedJudgeSlot = judgeSlotId;
+      if (role === 'judge') {
+        const match = state.judges.find((j) => j.email.toLowerCase() === cleanEmail);
+        if (!match) {
+          showToast('This email is not registered as an assigned Judge.', 'warning');
+          return;
+        }
+        resolvedJudgeSlot = match.id;
+      }
+
       const nextSession: SessionUser = {
         uid: `local_${role}_${cleanEmail}`,
         name: name.trim() || role.toUpperCase(),
@@ -237,10 +311,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         judgeSlotId: resolvedJudgeSlot,
       };
       setSession(nextSession);
+      void registerSingleDeviceSession(cleanEmail, role);
       appendAudit('auth_login', `role:${role}`, 'Session started', undefined, nextSession);
       showToast(`Signed in as ${nextSession.name} (${role.toUpperCase()})`, 'success');
     },
-    [appendAudit, showToast, state.judges]
+    [appendAudit, registerSingleDeviceSession, showToast, state.judges]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -250,7 +325,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const res = await signInWithPopup(auth, googleProvider);
-      const email = (res.user.email || '').toLowerCase();
+      const email = (res.user.email || '').trim().toLowerCase();
+      if (!email) {
+        showToast('Google account did not return a valid email.', 'warning');
+        return;
+      }
       const name = res.user.displayName || email;
       const judgeMatch = state.judges.find((j) => j.email.toLowerCase() === email);
       let role: Exclude<UserRole, 'public'> = 'participant';
@@ -265,12 +344,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         judgeSlotId: judgeMatch?.id,
       };
       setSession(nextSession);
+      void registerSingleDeviceSession(email, role);
       appendAudit('auth_login', `google:${role}`, 'Firebase Google Sign-In', undefined, nextSession);
       showToast(`Welcome ${name} (${role})`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google sign-in failed', 'warning');
     }
-  }, [appendAudit, showToast, state.judges]);
+  }, [appendAudit, registerSingleDeviceSession, showToast, state.judges]);
 
   const logout = useCallback(async () => {
     appendAudit('auth_logout', session?.email || 'session');
@@ -282,6 +362,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setSession(null);
+    setActiveSessionToken(null);
     showToast('Signed out safely. Any unsynced local judging data remains preserved.', 'info');
   }, [appendAudit, session, showToast]);
 
@@ -383,12 +464,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const updateJudgeProfile = useCallback(
     (judge: JudgeProfile) => {
       if (activeRole !== 'admin') return;
-      setState((prev) => ({
-        ...prev,
-        judges: prev.judges.map((j) =>
-          j.id === judge.id ? { ...judge, updatedAtIso: new Date().toISOString() } : j
-        ),
-      }));
+      setState((prev) => {
+        const exists = prev.judges.some((j) => j.id === judge.id);
+        const nextJudges = exists
+          ? prev.judges.map((j) =>
+              j.id === judge.id ? { ...judge, updatedAtIso: new Date().toISOString() } : j
+            )
+          : [...prev.judges, { ...judge, updatedAtIso: new Date().toISOString() }];
+        return {
+          ...prev,
+          judges: nextJudges,
+        };
+      });
       appendAudit('judge_assign', judge.id, `Assigned ${judge.assignedEventIds.length} events`);
       showToast(`Updated ${judge.name} assignments`, 'success');
     },
@@ -425,7 +512,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         return { ...evaluation, syncStatus: evaluation.submitted ? 'sync-pending' : 'local-only' };
       }
       try {
-        // Attempt server idempotency ack (works when Express server is running)
         let syncedAtIso = new Date().toISOString();
         try {
           const res = await fetch('/api/evaluations/ack', {
@@ -514,7 +600,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         localSavedAtIso: nowIso,
       };
 
-      // Always save to IndexedDB FIRST (local work is never lost even during emergency pause)
       await saveEvaluationToIndexedDB(nextEval);
 
       const blockedByEmergency =
@@ -593,7 +678,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     showToast(`Synchronized ${pending.length} evaluation(s) with server.`, 'success');
   }, [effectiveOnline, evaluations, pushEvaluationToServer, showToast, state.systemControls]);
 
-  // Auto-sync when connectivity returns
   useEffect(() => {
     if (!effectiveOnline) return;
     const hasPending = evaluations.some((e) => e.syncStatus === 'sync-pending');

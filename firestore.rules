@@ -20,6 +20,10 @@ service cloud.firestore {
       allow write: if isAdmin() || request.auth.uid == userId;
     }
 
+    match /active_sessions/{email} {
+      allow read, write: if true;
+    }
+
     match /events/{eventId} {
       allow read: if true;
       allow write: if isAdmin();
