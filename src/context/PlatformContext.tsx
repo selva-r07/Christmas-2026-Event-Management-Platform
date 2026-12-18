@@ -182,6 +182,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state]);
 
+  // Sync Judge list live from Firestore across all devices
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    const unsub = onSnapshot(doc(db, 'platform_config', 'judges'), (snap) => {
+      const data = snap.data() as { list?: JudgeProfile[] } | undefined;
+      if (Array.isArray(data?.list) && data.list.length > 0) {
+        setState((prev) => ({ ...prev, judges: data.list! }));
+      }
+    });
+    return () => unsub();
+  }, []);
+
   // Load offline evaluations from IndexedDB on boot
   useEffect(() => {
     void getAllLocalEvaluations().then((items) => {
@@ -471,6 +483,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
               j.id === judge.id ? { ...judge, updatedAtIso: new Date().toISOString() } : j
             )
           : [...prev.judges, { ...judge, updatedAtIso: new Date().toISOString() }];
+
+        if (isFirebaseConfigured && db) {
+          void setDoc(doc(db, 'platform_config', 'judges'), { list: nextJudges }, { merge: true });
+        }
+
         return {
           ...prev,
           judges: nextJudges,
