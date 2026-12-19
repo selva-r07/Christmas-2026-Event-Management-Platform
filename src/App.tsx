@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -44,8 +44,29 @@ function FestiveFairyLights() {
   );
 }
 
-function ChristmasIntroSplash() {
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  alpha: number;
+  decay: number;
+}
+
+interface Shockwave {
+  radius: number;
+  maxRadius: number;
+  alpha: number;
+  color: string;
+  lineWidth: number;
+}
+
+function ChristmasCosmicIntro() {
   const { projectorMode } = usePlatform();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const [visible, setVisible] = useState<boolean>(() => {
     try {
       return !(
@@ -56,6 +77,7 @@ function ChristmasIntroSplash() {
       return true;
     }
   });
+  const [impacted, setImpacted] = useState(false);
   const [fading, setFading] = useState(false);
 
   useEffect(() => {
@@ -64,10 +86,192 @@ function ChristmasIntroSplash() {
       return;
     }
 
-    const fadeTimer = setTimeout(() => setFading(true), 2900);
-    const hideTimer = setTimeout(() => setVisible(false), 3600);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animId = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Background stars
+    const stars = Array.from({ length: 90 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      r: Math.random() * 1.6 + 0.4,
+      a: Math.random() * 0.7 + 0.2,
+    }));
+
+    const particles: Particle[] = [];
+    const shockwaves: Shockwave[] = [];
+    const colors = ['#f3d98b', '#d4af37', '#10b981', '#34d399', '#ffffff', '#ef4444'];
+
+    const startTime = performance.now();
+    const IMPACT_MS = 1050;
+    let hasTriggeredImpact = false;
+
+    const cx = () => width / 2;
+    const cy = () => height / 2;
+
+    const spawnExplosion = () => {
+      const centerX = cx();
+      const centerY = cy();
+
+      // Expanding neon shockwaves
+      shockwaves.push(
+        { radius: 8, maxRadius: Math.max(width, height) * 0.65, alpha: 0.95, color: '#f3d98b', lineWidth: 5 },
+        { radius: 4, maxRadius: Math.max(width, height) * 0.5, alpha: 0.85, color: '#10b981', lineWidth: 3 },
+        { radius: 2, maxRadius: Math.max(width, height) * 0.35, alpha: 0.7, color: '#ffffff', lineWidth: 2 }
+      );
+
+      // 140 explosive cosmic sparks
+      for (let i = 0; i < 140; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 11 + 2;
+        particles.push({
+          x: centerX,
+          y: centerY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: Math.random() * 3.5 + 1,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          alpha: 1,
+          decay: Math.random() * 0.015 + 0.008,
+        });
+      }
+    };
+
+    const render = (now: number) => {
+      const elapsed = now - startTime;
+      ctx.clearRect(0, 0, width, height);
+
+      // Deep space festive backdrop
+      const bg = ctx.createRadialGradient(cx(), cy(), 10, cx(), cy(), Math.max(width, height) * 0.75);
+      bg.addColorStop(0, '#072219');
+      bg.addColorStop(0.55, '#030d09');
+      bg.addColorStop(1, '#010403');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, width, height);
+
+      // Draw twinkling stars
+      for (const s of stars) {
+        ctx.fillStyle = `rgba(243, 217, 139, ${s.a * (0.65 + 0.35 * Math.sin(now * 0.004 + s.x))})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Phase 1: Glowing Comet streaking to center
+      if (elapsed < IMPACT_MS) {
+        const t = elapsed / IMPACT_MS;
+        const ease = t * t; // Accelerate into impact
+        const startX = -80;
+        const startY = -80;
+        const cometX = startX + (cx() - startX) * ease;
+        const cometY = startY + (cy() - startY) * ease;
+
+        // Comet trail sparks
+        for (let i = 0; i < 4; i++) {
+          particles.push({
+            x: cometX + (Math.random() - 0.5) * 10,
+            y: cometY + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 2 - 1.5,
+            vy: (Math.random() - 0.5) * 2 - 1.5,
+            size: Math.random() * 3 + 1,
+            color: i % 2 === 0 ? '#f3d98b' : '#10b981',
+            alpha: 0.9,
+            decay: 0.035,
+          });
+        }
+
+        // Comet glowing head
+        const headGlow = ctx.createRadialGradient(cometX, cometY, 2, cometX, cometY, 34);
+        headGlow.addColorStop(0, '#ffffff');
+        headGlow.addColorStop(0.3, '#f3d98b');
+        headGlow.addColorStop(0.7, 'rgba(16, 185, 129, 0.5)');
+        headGlow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        ctx.fillStyle = headGlow;
+        ctx.beginPath();
+        ctx.arc(cometX, cometY, 34, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (!hasTriggeredImpact) {
+        hasTriggeredImpact = true;
+        spawnExplosion();
+        setImpacted(true);
+      }
+
+      // Impact flash
+      if (hasTriggeredImpact && elapsed < IMPACT_MS + 320) {
+        const flashAlpha = Math.max(0, 1 - (elapsed - IMPACT_MS) / 320) * 0.75;
+        ctx.fillStyle = `rgba(255, 248, 220, ${flashAlpha})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // Update & draw shockwaves
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.radius += (sw.maxRadius - sw.radius) * 0.08 + 5;
+        sw.alpha *= 0.93;
+        if (sw.alpha < 0.01) {
+          shockwaves.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.strokeStyle = sw.color;
+        ctx.globalAlpha = sw.alpha;
+        ctx.lineWidth = sw.lineWidth;
+        ctx.beginPath();
+        ctx.arc(cx(), cy(), sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Update & draw particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= 0.97;
+        p.vy *= 0.97;
+        p.alpha -= p.decay;
+        if (p.alpha <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+
+    const fadeTimer = setTimeout(() => setFading(true), 3600);
+    const hideTimer = setTimeout(() => setVisible(false), 4300);
 
     return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('resize', resize);
       clearTimeout(fadeTimer);
       clearTimeout(hideTimer);
     };
@@ -77,49 +281,43 @@ function ChristmasIntroSplash() {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[#020705] px-6 text-center transition-all duration-700 ${
-        fading ? 'pointer-events-none scale-105 opacity-0' : 'scale-100 opacity-100'
-      }`}
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[#010403] transition-all duration-700 ${
+        fading ? 'pointer-events-none scale-110 opacity-0' : 'scale-100 opacity-100'
+      } ${impacted ? 'cosmic-shake' : ''}`}
     >
-      {/* Cinematic Ambient Spotlights */}
-      <div className="pointer-events-none absolute -top-32 h-96 w-96 rounded-full bg-emerald-500/20 blur-[120px]" />
-      <div className="pointer-events-none absolute bottom-0 h-80 w-80 rounded-full bg-gold/15 blur-[110px]" />
+      <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
 
-      {/* Subtle Framing Lines */}
-      <div className="pointer-events-none absolute inset-6 rounded-3xl border border-gold/15" />
+      {/* Logo & Title Reveal (Appears right after impact) */}
+      <div
+        className={`relative z-10 flex flex-col items-center px-6 text-center transition-all duration-700 ${
+          impacted ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
+        }`}
+      >
+        <div className="festive-float relative flex h-20 w-20 items-center justify-center rounded-full border border-gold/70 bg-emerald-950/90 text-gold shadow-[0_0_60px_rgba(212,175,55,0.6)]">
+          <Sparkles className="h-9 w-9" />
+        </div>
 
-      {/* Crest Reveal */}
-      <div className="festive-float relative flex h-20 w-20 items-center justify-center rounded-full border border-gold/60 bg-gradient-to-b from-emerald-900/90 to-[#03120c] text-gold shadow-[0_0_50px_rgba(212,175,55,0.4)]">
-        <Sparkles className="h-9 w-9" />
-      </div>
+        <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.45em] text-emerald-300">
+          Cosmic Festive Edition
+        </p>
 
-      <p className="festive-fade-up mt-7 text-[11px] font-semibold uppercase tracking-[0.45em] text-emerald-300/90">
-        Welcome To The Official Celebration
-      </p>
+        <h1 className="festive-shimmer-text mt-2 font-display text-4xl font-bold tracking-[0.22em] drop-shadow-[0_0_25px_rgba(212,175,55,0.45)] sm:text-6xl md:text-7xl">
+          CHRISTMAS 2026
+        </h1>
 
-      <h1 className="festive-shimmer-text festive-fade-up mt-3 font-display text-4xl font-bold tracking-[0.22em] sm:text-6xl md:text-7xl">
-        CHRISTMAS 2026
-      </h1>
-
-      <div className="mt-4 flex items-center gap-3">
-        <span className="h-px w-10 bg-gradient-to-r from-transparent to-gold/70" />
-        <span className="text-xs uppercase tracking-[0.3em] text-gold-soft/90">
-          23 Events · Live Judging
-        </span>
-        <span className="h-px w-10 bg-gradient-to-l from-transparent to-gold/70" />
-      </div>
-
-      <div className="mt-8 h-0.5 w-48 overflow-hidden rounded-full bg-white/10">
-        <div
-          className="h-full bg-gradient-to-r from-emerald-400 via-gold to-emerald-400"
-          style={{ animation: 'festive-progress-fill 2.9s ease-out forwards' }}
-        />
+        <div className="mt-4 flex items-center gap-3">
+          <span className="h-px w-10 bg-gradient-to-r from-transparent to-gold" />
+          <span className="text-xs font-medium uppercase tracking-[0.3em] text-gold-soft">
+            23 Events · Live Judging · Official Portal
+          </span>
+          <span className="h-px w-10 bg-gradient-to-l from-transparent to-gold" />
+        </div>
       </div>
 
       <button
         type="button"
         onClick={() => setVisible(false)}
-        className="mt-10 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-[11px] uppercase tracking-widest text-silver/70 transition hover:border-gold/40 hover:text-gold"
+        className="relative z-10 mt-12 rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-[11px] uppercase tracking-widest text-silver/75 backdrop-blur-sm transition hover:border-gold/50 hover:text-gold"
       >
         Skip Intro
       </button>
@@ -171,7 +369,7 @@ export default function App() {
     <ErrorBoundary>
       <PlatformProvider>
         <FestiveFairyLights />
-        <ChristmasIntroSplash />
+        <ChristmasCosmicIntro />
         <SnowfallCanvas />
         <PlatformRouter />
         <ToastBar />
