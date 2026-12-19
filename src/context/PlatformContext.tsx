@@ -48,7 +48,7 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      if (Array.isArray(parsed.events) && parsed.events.length === 23) {
+      if (Array.isArray(parsed.events) && parsed.events.length > 0) {
         return {
           events: parsed.events,
           registrations: parsed.registrations || [],
@@ -189,6 +189,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       const data = snap.data() as { list?: JudgeProfile[] } | undefined;
       if (Array.isArray(data?.list) && data.list.length > 0) {
         setState((prev) => ({ ...prev, judges: data.list! }));
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Sync Registrations live from Firestore across all devices
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    const unsub = onSnapshot(doc(db, 'platform_config', 'registrations'), (snap) => {
+      const data = snap.data() as { list?: ParticipantRegistration[] } | undefined;
+      if (Array.isArray(data?.list)) {
+        setState((prev) => ({ ...prev, registrations: data.list! }));
       }
     });
     return () => unsub();
@@ -432,15 +444,25 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         participationType: event.participationType,
         teamName: event.participationType === 'team' ? input.teamName?.trim() : undefined,
         teamMembers: event.participationType === 'team' ? input.teamMembers : undefined,
-        status: 'pending',
+        status: 'approved',
         createdAtIso: new Date().toISOString(),
       };
-      setState((prev) => ({
-        ...prev,
-        registrations: [reg, ...prev.registrations],
-      }));
-      appendAudit('registration_create', reg.referenceId, `Registered for ${event.id}`);
-      showToast(`Registration submitted! Receipt ID: ${reg.referenceId}`, 'success');
+      setState((prev) => {
+        const nextRegistrations = [reg, ...prev.registrations];
+        if (isFirebaseConfigured && db) {
+          void setDoc(
+            doc(db, 'platform_config', 'registrations'),
+            { list: nextRegistrations },
+            { merge: true }
+          );
+        }
+        return {
+          ...prev,
+          registrations: nextRegistrations,
+        };
+      });
+      appendAudit('registration_create', reg.referenceId, `Auto-approved registration for ${event.id}`);
+      showToast(`Registration confirmed! Receipt ID: ${reg.referenceId}`, 'success');
       return reg;
     },
     [appendAudit, session, showToast, state.events, state.registrations, state.systemControls]
@@ -449,9 +471,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const reviewRegistration = useCallback(
     (regId: string, decision: 'approved' | 'rejected', note?: string) => {
       if (activeRole !== 'admin') return;
-      setState((prev) => ({
-        ...prev,
-        registrations: prev.registrations.map((r) =>
+      setState((prev) => {
+        const nextRegistrations = prev.registrations.map((r) =>
           r.id === regId
             ? {
                 ...r,
@@ -461,8 +482,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
                 reviewNote: note,
               }
             : r
-        ),
-      }));
+        );
+        if (isFirebaseConfigured && db) {
+          void setDoc(
+            doc(db, 'platform_config', 'registrations'),
+            { list: nextRegistrations },
+            { merge: true }
+          );
+        }
+        return {
+          ...prev,
+          registrations: nextRegistrations,
+        };
+      });
       appendAudit(
         decision === 'approved' ? 'registration_approve' : 'registration_reject',
         regId,

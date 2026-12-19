@@ -48,12 +48,12 @@ function ChristmasIntroSplash() {
   const { projectorMode } = usePlatform();
   const [visible, setVisible] = useState<boolean>(() => {
     try {
-      if (window.location.pathname === '/projector' || window.location.search.includes('projector=1')) {
-        return false;
-      }
-      return sessionStorage.getItem('christmas_2026_intro_seen') !== '1';
+      return !(
+        window.location.pathname === '/projector' ||
+        window.location.search.includes('projector=1')
+      );
     } catch {
-      return false;
+      return true;
     }
   });
   const [fading, setFading] = useState(false);
@@ -64,15 +64,8 @@ function ChristmasIntroSplash() {
       return;
     }
 
-    const fadeTimer = setTimeout(() => setFading(true), 1700);
-    const hideTimer = setTimeout(() => {
-      setVisible(false);
-      try {
-        sessionStorage.setItem('christmas_2026_intro_seen', '1');
-      } catch {
-        // ignore storage errors
-      }
-    }, 2250);
+    const fadeTimer = setTimeout(() => setFading(true), 2900);
+    const hideTimer = setTimeout(() => setVisible(false), 3600);
 
     return () => {
       clearTimeout(fadeTimer);
@@ -84,39 +77,49 @@ function ChristmasIntroSplash() {
 
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#030b08] px-6 text-center transition-opacity duration-500 ${
-        fading ? 'pointer-events-none opacity-0' : 'opacity-100'
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[#020705] px-6 text-center transition-all duration-700 ${
+        fading ? 'pointer-events-none scale-105 opacity-0' : 'scale-100 opacity-100'
       }`}
     >
-      <div className="festive-intro-glow pointer-events-none absolute h-72 w-72 rounded-full bg-emerald-500/20 blur-3xl" />
-      <div className="festive-intro-glow pointer-events-none absolute h-48 w-48 rounded-full bg-gold/15 blur-2xl" />
+      {/* Cinematic Ambient Spotlights */}
+      <div className="pointer-events-none absolute -top-32 h-96 w-96 rounded-full bg-emerald-500/20 blur-[120px]" />
+      <div className="pointer-events-none absolute bottom-0 h-80 w-80 rounded-full bg-gold/15 blur-[110px]" />
 
-      <div className="festive-float relative flex h-16 w-16 items-center justify-center rounded-2xl border border-gold/50 bg-emerald-950/90 text-gold shadow-[0_0_35px_rgba(212,175,55,0.35)]">
-        <Sparkles className="h-8 w-8" />
+      {/* Subtle Framing Lines */}
+      <div className="pointer-events-none absolute inset-6 rounded-3xl border border-gold/15" />
+
+      {/* Crest Reveal */}
+      <div className="festive-float relative flex h-20 w-20 items-center justify-center rounded-full border border-gold/60 bg-gradient-to-b from-emerald-900/90 to-[#03120c] text-gold shadow-[0_0_50px_rgba(212,175,55,0.4)]">
+        <Sparkles className="h-9 w-9" />
       </div>
 
-      <h1 className="festive-shimmer-text festive-fade-up mt-6 font-display text-4xl font-bold tracking-[0.2em] sm:text-6xl">
-        CHRISTMAS 2026
-      </h1>
-      <p className="festive-fade-up mt-3 text-xs uppercase tracking-[0.35em] text-gold-soft/85 sm:text-sm">
-        Event Management &amp; Judging Portal
+      <p className="festive-fade-up mt-7 text-[11px] font-semibold uppercase tracking-[0.45em] text-emerald-300/90">
+        Welcome To The Official Celebration
       </p>
 
-      <div className="mt-6 h-0.5 w-40 overflow-hidden rounded-full bg-white/10">
-        <div className="festive-progress h-full bg-gradient-to-r from-emerald-400 via-gold to-emerald-400" />
+      <h1 className="festive-shimmer-text festive-fade-up mt-3 font-display text-4xl font-bold tracking-[0.22em] sm:text-6xl md:text-7xl">
+        CHRISTMAS 2026
+      </h1>
+
+      <div className="mt-4 flex items-center gap-3">
+        <span className="h-px w-10 bg-gradient-to-r from-transparent to-gold/70" />
+        <span className="text-xs uppercase tracking-[0.3em] text-gold-soft/90">
+          23 Events · Live Judging
+        </span>
+        <span className="h-px w-10 bg-gradient-to-l from-transparent to-gold/70" />
+      </div>
+
+      <div className="mt-8 h-0.5 w-48 overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full bg-gradient-to-r from-emerald-400 via-gold to-emerald-400"
+          style={{ animation: 'festive-progress-fill 2.9s ease-out forwards' }}
+        />
       </div>
 
       <button
         type="button"
-        onClick={() => {
-          setVisible(false);
-          try {
-            sessionStorage.setItem('christmas_2026_intro_seen', '1');
-          } catch {
-            // ignore
-          }
-        }}
-        className="mt-8 text-[11px] uppercase tracking-widest text-silver/50 hover:text-gold"
+        onClick={() => setVisible(false)}
+        className="mt-10 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-[11px] uppercase tracking-widest text-silver/70 transition hover:border-gold/40 hover:text-gold"
       >
         Skip Intro
       </button>
