@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Calendar, LogIn, Megaphone, MonitorPlay, Shield, Sparkles, Users } from 'lucide-react';
+import { Award, Calendar, Eye, EyeOff, KeyRound, LogIn, Megaphone, MonitorPlay, Shield, Sparkles, Users } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
 
@@ -19,6 +19,8 @@ export function PublicLandingView() {
   const [selectedRole, setSelectedRole] = useState<Exclude<UserRole, 'public'>>('participant');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const publishedResults = Object.values(results).filter((r) => r.isPublished);
@@ -29,6 +31,7 @@ export function PublicLandingView() {
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
+    const cleanPassword = password.trim();
 
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setAuthError('Please enter a valid email address.');
@@ -51,7 +54,16 @@ export function PublicLandingView() {
         setAuthError('This email is not registered as an assigned Judge.');
         return;
       }
+      if (!matchedJudge.password) {
+        setAuthError('No password set for this Judge yet. Ask Admin to set one in Judge Management.');
+        return;
+      }
+      if (cleanPassword !== matchedJudge.password.trim()) {
+        setAuthError('Incorrect Judge password. Please check with the Admin.');
+        return;
+      }
       loginWithRole('judge', cleanEmail, matchedJudge.name, matchedJudge.id);
+      setPassword('');
       setAuthModalOpen(false);
       return;
     }
@@ -91,6 +103,7 @@ export function PublicLandingView() {
             <button
               onClick={() => {
                 setAuthError('');
+                setPassword('');
                 setAuthModalOpen(true);
               }}
               className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-emerald-500"
@@ -125,6 +138,7 @@ export function PublicLandingView() {
               onClick={() => {
                 setSelectedRole('participant');
                 setAuthError('');
+                setPassword('');
                 setAuthModalOpen(true);
               }}
               className="rounded-xl bg-gold px-6 py-3 text-sm font-bold text-background shadow-lg hover:bg-gold-soft"
@@ -261,6 +275,7 @@ export function PublicLandingView() {
                   onClick={() => {
                     setSelectedRole(r);
                     setAuthError('');
+                    setPassword('');
                   }}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold uppercase ${
                     selectedRole === r
@@ -314,6 +329,34 @@ export function PublicLandingView() {
                 />
               </div>
 
+              {selectedRole === 'judge' && (
+                <div>
+                  <label className="block text-xs text-silver/80">Admin-Assigned Password</label>
+                  <div className="relative mt-1">
+                    <KeyRound className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gold/70" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      placeholder="Enter your judge password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setAuthError('');
+                      }}
+                      className="w-full rounded-xl border border-white/15 bg-surface-secondary py-2.5 pl-9 pr-10 text-sm text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-3 text-silver/70 hover:text-white"
+                      aria-label="Toggle password visibility"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {authError && (
                 <div className="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
                   {authError}
@@ -328,15 +371,17 @@ export function PublicLandingView() {
               </button>
             </form>
 
-            <div className="mt-4 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={() => void loginWithGoogle()}
-                className="w-full rounded-xl border border-gold/30 bg-surface-secondary py-2.5 text-xs font-medium text-gold-soft hover:bg-surface-elevated"
-              >
-                Sign In with Firebase Google Auth
-              </button>
-            </div>
+            {selectedRole !== 'judge' && (
+              <div className="mt-4 border-t border-white/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => void loginWithGoogle()}
+                  className="w-full rounded-xl border border-gold/30 bg-surface-secondary py-2.5 text-xs font-medium text-gold-soft hover:bg-surface-elevated"
+                >
+                  Sign In with Firebase Google Auth
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

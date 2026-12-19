@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Plus, UserCheck } from 'lucide-react';
+import { Copy, KeyRound, Plus, UserCheck } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { usePlatform } from '../context/PlatformContext';
 
 export function JudgesManagerView() {
-  const { judges, events, updateJudgeProfile } = usePlatform();
+  const { judges, events, updateJudgeProfile, showToast } = usePlatform();
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [adding, setAdding] = useState(false);
   const [localAddedJudges, setLocalAddedJudges] = useState<typeof judges>([]);
 
@@ -20,7 +21,8 @@ export function JudgesManagerView() {
     e.preventDefault();
     const cleanName = newName.trim();
     const cleanEmail = newEmail.trim().toLowerCase();
-    if (!cleanName || !cleanEmail) return;
+    const cleanPassword = newPassword.trim();
+    if (!cleanName || !cleanEmail || !cleanPassword) return;
 
     setAdding(true);
     try {
@@ -30,6 +32,7 @@ export function JudgesManagerView() {
         id: `judge_${nextSlotNumber}` as (typeof judges)[number]['id'],
         name: cleanName,
         email: cleanEmail,
+        password: cleanPassword,
         assignedEventIds: [],
         attendanceByEvent: {},
         active: true,
@@ -41,6 +44,7 @@ export function JudgesManagerView() {
           id: newJudge.id,
           name: cleanName,
           email: cleanEmail,
+          password: cleanPassword,
           role: 'judge',
           assignedEventIds: [],
           active: true,
@@ -54,6 +58,7 @@ export function JudgesManagerView() {
 
       setNewName('');
       setNewEmail('');
+      setNewPassword('');
     } finally {
       setAdding(false);
     }
@@ -76,6 +81,12 @@ export function JudgesManagerView() {
     setLocalAddedJudges((prev) => prev.map((j) => (j.id === judgeId ? updated : j)));
   };
 
+  const copyCredentials = (name: string, email: string, password?: string) => {
+    const text = `Christmas 2026 Judge Login\nName: ${name}\nEmail: ${email}\nPassword: ${password || '(not set)'}`;
+    navigator.clipboard.writeText(text);
+    showToast(`Copied login details for ${name}`, 'success');
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -92,7 +103,7 @@ export function JudgesManagerView() {
         onSubmit={handleAddJudge}
         className="festive-card flex flex-wrap items-end gap-3 rounded-2xl p-4"
       >
-        <div className="min-w-[200px] flex-1">
+        <div className="min-w-[180px] flex-1">
           <label className="block text-xs text-silver/80">New Judge Name</label>
           <input
             type="text"
@@ -103,14 +114,25 @@ export function JudgesManagerView() {
             className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
           />
         </div>
-        <div className="min-w-[220px] flex-1">
-          <label className="block text-xs text-silver/80">Judge Google Email</label>
+        <div className="min-w-[200px] flex-1">
+          <label className="block text-xs text-silver/80">Judge Email</label>
           <input
             type="email"
             required
             placeholder="judge@gmail.com"
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+          />
+        </div>
+        <div className="min-w-[160px] flex-1">
+          <label className="block text-xs text-silver/80">Judge Password</label>
+          <input
+            type="text"
+            required
+            placeholder="e.g. XMAS2026"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
             className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
           />
         </div>
@@ -128,11 +150,23 @@ export function JudgesManagerView() {
           <div key={j.id} className="festive-card rounded-2xl p-5">
             <div className="flex items-center justify-between">
               <span className="font-mono text-xs font-bold uppercase text-gold">SLOT {j.id}</span>
-              <span className="text-xs text-emerald-400">{j.assignedEventIds.length} Assigned</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-emerald-400">{j.assignedEventIds.length} Assigned</span>
+                <button
+                  type="button"
+                  onClick={() => copyCredentials(j.name, j.email, j.password)}
+                  title="Copy Judge Email & Password"
+                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-silver hover:bg-white/10 hover:text-white"
+                >
+                  <Copy className="h-3 w-3" /> Copy
+                </button>
+              </div>
             </div>
+
             <input
               type="text"
               value={j.name}
+              placeholder="Judge Name"
               onChange={(e) => {
                 const updated = { ...j, name: e.target.value, updatedAtIso: new Date().toISOString() };
                 updateJudgeProfile(updated);
@@ -143,6 +177,7 @@ export function JudgesManagerView() {
             <input
               type="email"
               value={j.email}
+              placeholder="Judge Email"
               onChange={(e) => {
                 const updated = { ...j, email: e.target.value, updatedAtIso: new Date().toISOString() };
                 updateJudgeProfile(updated);
@@ -150,6 +185,20 @@ export function JudgesManagerView() {
               }}
               className="mt-2 w-full rounded-lg border border-white/15 bg-surface-secondary px-2.5 py-1.5 text-xs text-silver"
             />
+            <div className="relative mt-2">
+              <KeyRound className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-gold/70" />
+              <input
+                type="text"
+                value={j.password || ''}
+                placeholder="Set Judge Password"
+                onChange={(e) => {
+                  const updated = { ...j, password: e.target.value, updatedAtIso: new Date().toISOString() };
+                  updateJudgeProfile(updated);
+                  setLocalAddedJudges((prev) => prev.map((item) => (item.id === j.id ? updated : item)));
+                }}
+                className="w-full rounded-lg border border-white/15 bg-surface-secondary py-1.5 pl-8 pr-2.5 text-xs text-gold placeholder:text-silver/40"
+              />
+            </div>
 
             <div className="mt-4 max-h-64 space-y-1.5 overflow-y-auto pr-1">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">

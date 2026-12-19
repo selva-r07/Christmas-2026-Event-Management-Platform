@@ -37,7 +37,10 @@
   }
 
   body {
-    background: radial-gradient(circle at 20% 0%, #0b261d 0%, #040d0a 52%, #020806 100%);
+    background:
+      radial-gradient(circle at 18% 0%, rgba(16, 185, 129, 0.16) 0%, transparent 45%),
+      radial-gradient(circle at 85% 10%, rgba(212, 175, 55, 0.1) 0%, transparent 40%),
+      radial-gradient(circle at 20% 0%, #0b261d 0%, #040d0a 52%, #020806 100%);
     color: var(--color-on-background);
     font-family: var(--font-body);
     min-height: 100vh;
@@ -49,13 +52,93 @@
   border: 1px solid rgba(212, 175, 55, 0.2);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(12px);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.festive-card:hover {
+  border-color: rgba(212, 175, 55, 0.36);
 }
 
 .festive-gold-border {
   border: 1px solid rgba(212, 175, 55, 0.45);
-  box-shadow: 0 0 24px rgba(212, 175, 55, 0.12);
+  box-shadow: 0 0 28px rgba(212, 175, 55, 0.14);
 }
 
 .festive-emerald-glow {
   box-shadow: 0 0 28px rgba(16, 185, 129, 0.18);
+}
+
+/* Christmas Animations */
+@keyframes festive-twinkle {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes festive-shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+@keyframes festive-fade-up {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes festive-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes festive-progress-fill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.festive-bulb {
+  animation: festive-twinkle 2.4s ease-in-out infinite;
+}
+
+.festive-shimmer-text {
+  background: linear-gradient(90deg, #d4af37 0%, #fff6d1 45%, #d4af37 70%, #f3d98b 100%);
+  background-size: 200% auto;
+  color: transparent;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: festive-shimmer 2.2s linear infinite;
+}
+
+.festive-fade-up {
+  animation: festive-fade-up 0.7s ease-out forwards;
+}
+
+.festive-float {
+  animation: festive-float 2.6s ease-in-out infinite;
+}
+
+.festive-progress {
+  animation: festive-progress-fill 1.7s ease-out forwards;
 }
