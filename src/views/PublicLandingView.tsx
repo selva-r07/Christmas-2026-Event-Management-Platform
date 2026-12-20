@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
+  Ban,
   Calendar,
   Eye,
   EyeOff,
   FileImage,
   KeyRound,
+  Lock,
   LogIn,
   Megaphone,
   MonitorPlay,
@@ -20,7 +22,7 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
 
-type EventFilter = 'all' | 'open' | 'individual' | 'team';
+type EventFilter = 'all' | 'open' | 'blocked' | 'individual' | 'team';
 
 export function PublicLandingView() {
   const {
@@ -47,6 +49,22 @@ export function PublicLandingView() {
   const [eventSearch, setEventSearch] = useState('');
   const [eventFilter, setEventFilter] = useState<EventFilter>('all');
 
+  const globalRegBlocked =
+    systemControls.fullPlatformPause || systemControls.stoppedFunctions.registrations;
+
+  const globalRegReason = systemControls.fullPlatformPause
+    ? systemControls.pauseReason || 'Platform temporarily paused by Admin.'
+    : systemControls.functionStopReasons.registrations || 'All event registrations are closed by Admin.';
+
+  const eventCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of registrations) {
+      if (r.status === 'rejected') continue;
+      map.set(r.eventId, (map.get(r.eventId) || 0) + 1);
+    }
+    return map;
+  }, [registrations]);
+
   const publishedResults = useMemo(
     () => Object.values(results).filter((r) => r.isPublished),
     [results]
@@ -56,8 +74,15 @@ export function PublicLandingView() {
     [announcements]
   );
   const openEventsCount = useMemo(
-    () => events.filter((e) => e.registrationOpen).length,
-    [events]
+    () =>
+      globalRegBlocked
+        ? 0
+        : events.filter((e) => {
+            const count = eventCounts.get(e.id) || 0;
+            const isFull = e.capacity !== null && count >= e.capacity;
+            return e.registrationOpen && !isFull;
+          }).length,
+    [events, globalRegBlocked, eventCounts]
   );
   const totalParticipants = useMemo(
     () => registrations.filter((r) => r.status !== 'rejected').length,
@@ -66,18 +91,24 @@ export function PublicLandingView() {
 
   const filteredEvents = useMemo(() => {
     const q = eventSearch.trim().toLowerCase();
-    return events.filter((evt) => {
-      if (eventFilter === 'open' && !evt.registrationOpen) return false;
-      if (eventFilter === 'individual' && evt.participationType !== 'individual') return false;
-      if (eventFilter === 'team' && evt.participationType !== 'team') return false;
-      if (!q) return true;
-      return (
-        evt.name.toLowerCase().includes(q) ||
-        evt.description.toLowerCase().includes(q) ||
-        String(evt.eventNumber).includes(q)
-      );
-    });
-  }, [events, eventFilter, eventSearch]);
+    return [...events]
+      .sort((a, b) => a.eventNumber - b.eventNumber)
+      .filter((evt) => {
+        const count = eventCounts.get(evt.id) || 0;
+        const isClosed = globalRegBlocked || !evt.registrationOpen;
+        const isFull = evt.capacity !== null && count >= evt.capacity;
+        if (eventFilter === 'open' && (isClosed || isFull)) return false;
+        if (eventFilter === 'blocked' && !isClosed && !isFull) return false;
+        if (eventFilter === 'individual' && evt.participationType !== 'individual') return false;
+        if (eventFilter === 'team' && evt.participationType !== 'team') return false;
+        if (!q) return true;
+        return (
+          evt.name.toLowerCase().includes(q) ||
+          evt.description.toLowerCase().includes(q) ||
+          String(evt.eventNumber).includes(q)
+        );
+      });
+  }, [events, eventFilter, eventSearch, globalRegBlocked, eventCounts]);
 
   const handleSpotlightMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -184,9 +215,13 @@ export function PublicLandingView() {
         </div>
       </header>
 
-      {systemControls.fullPlatformPause && (
-        <div className="border-b border-amber-500/40 bg-amber-950/85 px-4 py-2.5 text-center text-xs font-medium text-amber-200">
-          Platform Notice: Operations are temporarily paused by Admin ({systemControls.pauseReason || 'Maintenance'}).
+      {/* Live Global Block / Pause Banner */}
+      {globalRegBlocked && (
+        <div className="border-b border-rose-500/45 bg-rose-950/90 px-4 py-2.5 text-center text-xs font-semibold text-rose-100">
+          <span className="inline-flex items-center gap-1.5">
+            <Ban className="h-3.5 w-3.5 text-rose-300" />
+            All Registrations Currently Stopped — {globalRegReason}
+          </span>
         </div>
       )}
 
@@ -196,9 +231,19 @@ export function PublicLandingView() {
           onMouseMove={handleSpotlightMove}
           className="festive-card spotlight-card festive-gold-border rounded-3xl px-6 py-12 text-center sm:px-12 sm:py-16"
         >
-          <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-emerald-950/80 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-gold-soft">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-            Official 23-Event Programme
+          <span
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] ${
+              globalRegBlocked
+                ? 'border-rose-500/40 bg-rose-950/80 text-rose-200'
+                : 'border-gold/35 bg-emerald-950/80 text-gold-soft'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                globalRegBlocked ? 'bg-rose-400' : 'animate-pulse bg-emerald-400'
+              }`}
+            />
+            {globalRegBlocked ? 'Registrations Currently Closed' : 'Official 23-Event Programme'}
           </span>
 
           <h2 className="festive-shimmer-text mt-5 font-display text-4xl font-bold tracking-[0.06em] sm:text-6xl">
@@ -212,9 +257,13 @@ export function PublicLandingView() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => openAuth('participant')}
-              className="rounded-2xl bg-gradient-to-r from-gold to-gold-soft px-7 py-3.5 text-sm font-bold text-[#05110d] shadow-[0_12px_30px_-8px_rgba(226,190,90,0.5)] transition hover:scale-[1.02]"
+              className={`rounded-2xl px-7 py-3.5 text-sm font-bold shadow-lg transition hover:scale-[1.02] ${
+                globalRegBlocked
+                  ? 'border border-rose-500/45 bg-rose-950/80 text-rose-200'
+                  : 'bg-gradient-to-r from-gold to-gold-soft text-[#05110d] shadow-[0_12px_30px_-8px_rgba(226,190,90,0.5)]'
+              }`}
             >
-              Register Instantly
+              {globalRegBlocked ? 'View My Registrations' : 'Register Instantly'}
             </button>
             <button
               onClick={() => openAuth('judge')}
@@ -230,7 +279,6 @@ export function PublicLandingView() {
             </button>
           </div>
 
-          {/* Live Bento Stats Strip */}
           <div className="mt-10 grid grid-cols-2 gap-3 border-t border-white/10 pt-8 sm:grid-cols-4">
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div className="tabular-nums font-display text-2xl font-bold text-gold sm:text-3xl">
@@ -239,7 +287,11 @@ export function PublicLandingView() {
               <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Events</div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
-              <div className="tabular-nums font-display text-2xl font-bold text-emerald-400 sm:text-3xl">
+              <div
+                className={`tabular-nums font-display text-2xl font-bold sm:text-3xl ${
+                  openEventsCount === 0 ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
                 {openEventsCount}
               </div>
               <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Open Now</div>
@@ -260,7 +312,6 @@ export function PublicLandingView() {
         </div>
       </section>
 
-      {/* Auto Show/Hide Official Invitation */}
       {invitationAvailable && (
         <section className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
@@ -278,7 +329,6 @@ export function PublicLandingView() {
         </section>
       )}
 
-      {/* Admin-only Announcements */}
       {publicAnnouncements.length > 0 && (
         <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
@@ -301,7 +351,6 @@ export function PublicLandingView() {
         </section>
       )}
 
-      {/* Published Official Results */}
       <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
         <div className="mb-4 flex items-center gap-2 text-gold">
           <Award className="h-5 w-5" />
@@ -354,7 +403,6 @@ export function PublicLandingView() {
         )}
       </section>
 
-      {/* Searchable 23-Event Directory */}
       <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-gold">
@@ -374,7 +422,7 @@ export function PublicLandingView() {
               />
             </div>
 
-            {(['all', 'open', 'individual', 'team'] as const).map((f) => (
+            {(['all', 'open', 'blocked', 'individual', 'team'] as const).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -392,44 +440,56 @@ export function PublicLandingView() {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredEvents.map((evt) => (
-            <div
-              key={evt.id}
-              onMouseMove={handleSpotlightMove}
-              className="festive-card spotlight-card flex flex-col justify-between rounded-2xl p-5 hover:-translate-y-0.5"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold tracking-wider text-gold">
-                    EVENT {String(evt.eventNumber).padStart(2, '0')}
-                  </span>
-                  <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                    {evt.participationType}
-                    {evt.participationType === 'team' ? ` · Max ${evt.maxTeamSize}` : ''}
-                  </span>
+          {filteredEvents.map((evt) => {
+            const count = eventCounts.get(evt.id) || 0;
+            const isClosed = globalRegBlocked || !evt.registrationOpen;
+            const isFull = evt.capacity !== null && count >= evt.capacity;
+
+            return (
+              <div
+                key={evt.id}
+                onMouseMove={handleSpotlightMove}
+                className="festive-card spotlight-card flex flex-col justify-between rounded-2xl p-5 hover:-translate-y-0.5"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold tracking-wider text-gold">
+                      EVENT {String(evt.eventNumber).padStart(2, '0')}
+                    </span>
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                      {evt.participationType}
+                      {evt.participationType === 'team' ? ` · Max ${evt.maxTeamSize}` : ''}
+                    </span>
+                  </div>
+                  <h4 className="mt-2.5 text-base font-semibold text-white">{evt.name}</h4>
+                  <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">{evt.description}</p>
                 </div>
-                <h4 className="mt-2.5 text-base font-semibold text-white">{evt.name}</h4>
-                <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">{evt.description}</p>
+                <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-silver/80">
+                    <span className={`h-2 w-2 rounded-full ${statusTone(evt.status)}`} />
+                    <span className="uppercase">{evt.status.replace('_', ' ')}</span>
+                  </span>
+                  {isClosed ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-950/85 px-2.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
+                      <Lock className="h-3 w-3" /> Reg Blocked
+                    </span>
+                  ) : isFull ? (
+                    <span className="rounded-full bg-amber-950/85 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                      Full
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openAuth('participant')}
+                      className="font-semibold text-emerald-300 transition hover:text-emerald-200"
+                    >
+                      Register →
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3 text-xs">
-                <span className="inline-flex items-center gap-1.5 text-silver/80">
-                  <span className={`h-2 w-2 rounded-full ${statusTone(evt.status)}`} />
-                  <span className="uppercase">{evt.status.replace('_', ' ')}</span>
-                </span>
-                {evt.registrationOpen ? (
-                  <button
-                    type="button"
-                    onClick={() => openAuth('participant')}
-                    className="font-semibold text-emerald-300 transition hover:text-emerald-200"
-                  >
-                    Register →
-                  </button>
-                ) : (
-                  <span className="text-amber-400/90">Closed</span>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         {filteredEvents.length === 0 && (
           <div className="festive-card mt-4 rounded-2xl p-8 text-center text-sm text-text-secondary">
@@ -438,7 +498,6 @@ export function PublicLandingView() {
         )}
       </section>
 
-      {/* Role Sign-In Modal */}
       {authModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
           <div className="festive-card festive-gold-border festive-fade-up w-full max-w-md rounded-3xl p-6">
@@ -525,7 +584,7 @@ export function PublicLandingView() {
                     </div>
                   </div>
                   <p className="text-[11px] leading-relaxed text-emerald-300/85">
-                    Works on any phone or laptop. If your battery dies mid-event, sign in on another phone with the same User ID &amp; Password to resume right where you left off.
+                    Works on any phone or laptop. Switch devices anytime using the same User ID &amp; Password.
                   </p>
                 </>
               ) : (

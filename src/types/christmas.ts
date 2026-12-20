@@ -57,6 +57,7 @@ export interface ParticipantRegistration {
   participantName: string;
   participantEmail: string;
   phone: string;
+  gender?: 'male' | 'female';
   participationType: ParticipationType;
   teamName?: string;
   teamMembers?: TeamMember[];
@@ -72,11 +73,11 @@ export interface ParticipantRegistration {
 
 export interface JudgeProfile {
   id: JudgeSlotId;
-  userId?: string; // Admin-created login User ID (e.g., J1, XMAS-J01)
+  userId?: string;
   name: string;
   email: string;
-  password?: string; // Admin-assigned password
-  sessionVersion?: number; // Increment to force sign-out on lost/old devices
+  password?: string;
+  sessionVersion?: number;
   assignedEventIds: string[];
   attendanceByEvent: Record<string, AttendanceStatus>;
   active: boolean;
@@ -186,12 +187,23 @@ export interface SessionUser {
   email: string;
   role: UserRole;
   judgeSlotId?: JudgeSlotId;
+  sessionVersion?: number;
 }
 
 export interface ToastMessage {
   id: number;
   tone: 'success' | 'warning' | 'info';
   message: string;
+}
+
+export interface RegistrationNotice {
+  open: boolean;
+  kind: 'success' | 'blocked' | 'duplicate' | 'error';
+  title: string;
+  message: string;
+  eventName?: string;
+  referenceId?: string;
+  participantName?: string;
 }
 
 export type GenderCategory = 'boys' | 'girls' | 'open';
