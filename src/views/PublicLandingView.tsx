@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import { Award, Calendar, Eye, EyeOff, KeyRound, LogIn, Megaphone, MonitorPlay, Shield, Sparkles, Users } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  Eye,
+  EyeOff,
+  FileImage,
+  KeyRound,
+  LogIn,
+  Megaphone,
+  MonitorPlay,
+  Shield,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
 
@@ -22,8 +35,10 @@ export function PublicLandingView() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [invitationAvailable, setInvitationAvailable] = useState(true);
 
   const publishedResults = Object.values(results).filter((r) => r.isPublished);
+  const publicAnnouncements = announcements.filter((a) => a.isPublic);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +83,6 @@ export function PublicLandingView() {
       return;
     }
 
-    // Admin login — verified strictly against PRIMARY_ADMIN_EMAIL inside PlatformContext
     loginWithRole('admin', cleanEmail, cleanName || 'Programme Admin');
     setAuthModalOpen(false);
   };
@@ -127,11 +141,11 @@ export function PublicLandingView() {
           <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-emerald-950/70 px-3.5 py-1 text-xs font-medium uppercase tracking-widest text-gold-soft">
             <Sparkles className="h-3.5 w-3.5" /> Official 23-Event Programme
           </span>
-          <h2 className="mt-4 font-display text-3xl font-bold tracking-wide text-white sm:text-5xl">
+          <h2 className="festive-shimmer-text mt-4 font-display text-3xl font-bold tracking-wide sm:text-5xl">
             Christmas 2026 Celebrations
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm text-silver/80 sm:text-base">
-            Register individually or as a team, track approval receipts, and view official admin-approved results live.
+            Register individually or as a team, receive your instant Attendance ID, and view official results live.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -155,26 +169,46 @@ export function PublicLandingView() {
         </div>
       </section>
 
-      {/* Public Announcements */}
-      <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
-        <div className="mb-4 flex items-center gap-2 text-gold">
-          <Megaphone className="h-5 w-5" />
-          <h3 className="font-display text-xl font-semibold">Public Announcements</h3>
-        </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          {announcements.filter((a) => a.isPublic).map((ann) => (
-            <div key={ann.id} className="festive-card rounded-2xl p-5">
-              <div className="flex items-start justify-between gap-2">
-                <h4 className="font-semibold text-white">{ann.title}</h4>
-                <span className="font-mono text-[11px] text-text-secondary">
-                  {new Date(ann.createdAtIso).toLocaleDateString()}
-                </span>
+      {/* Official Invitation — Auto-hides if public/invitation.jpg is not uploaded yet */}
+      {invitationAvailable && (
+        <section className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
+          <div className="mb-4 flex items-center gap-2 text-gold">
+            <FileImage className="h-5 w-5" />
+            <h3 className="font-display text-xl font-semibold">Official Event Invitation</h3>
+          </div>
+          <div className="festive-card festive-gold-border overflow-hidden rounded-3xl p-3 sm:p-4">
+            <img
+              src="/invitation.jpg"
+              alt="Christmas 2026 Official Invitation"
+              onError={() => setInvitationAvailable(false)}
+              className="mx-auto max-h-[680px] w-full rounded-2xl object-contain"
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Admin Public Announcements (Only shown when Admin posts one) */}
+      {publicAnnouncements.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
+          <div className="mb-4 flex items-center gap-2 text-gold">
+            <Megaphone className="h-5 w-5" />
+            <h3 className="font-display text-xl font-semibold">Official Announcements</h3>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {publicAnnouncements.map((ann) => (
+              <div key={ann.id} className="festive-card rounded-2xl p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="font-semibold text-white">{ann.title}</h4>
+                  <span className="font-mono text-[11px] text-text-secondary">
+                    {new Date(ann.createdAtIso).toLocaleDateString()}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm text-silver/85">{ann.message}</p>
               </div>
-              <p className="mt-2 text-sm text-silver/85">{ann.message}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Approved Public Results */}
       <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
@@ -184,7 +218,7 @@ export function PublicLandingView() {
         </div>
         {publishedResults.length === 0 ? (
           <div className="festive-card rounded-2xl p-6 text-center text-sm text-text-secondary">
-            No results have been officially published yet. Unapproved scores remain strictly private until Admin approval.
+            No results have been officially published yet.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -192,7 +226,7 @@ export function PublicLandingView() {
               const evt = events.find((e) => e.id === res.eventId);
               return (
                 <div key={res.eventId} className="festive-card festive-gold-border rounded-2xl p-5">
-                  <div className="text-xs font-mono text-gold">EVENT #{evt?.eventNumber}</div>
+                  <div className="font-mono text-xs text-gold">EVENT #{evt?.eventNumber}</div>
                   <h4 className="mt-1 font-display text-lg font-bold text-white">{evt?.name}</h4>
                   <div className="mt-3 space-y-2">
                     {res.rankings.slice(0, 3).map((r) => (
@@ -253,7 +287,7 @@ export function PublicLandingView() {
         </div>
       </section>
 
-      {/* Strict Role Sign-In Modal */}
+      {/* Role Sign-In Modal */}
       {authModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="festive-card festive-gold-border w-full max-w-md rounded-2xl p-6">

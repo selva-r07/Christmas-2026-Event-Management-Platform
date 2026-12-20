@@ -3,7 +3,6 @@ import { signInWithPopup, signOut } from 'firebase/auth';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
-  INITIAL_ANNOUNCEMENTS,
   INITIAL_SYSTEM_CONTROLS,
   PRIMARY_ADMIN_EMAIL,
   createInitial23Events,
@@ -31,7 +30,7 @@ import { getAllLocalEvaluations, saveEvaluationToIndexedDB } from '../utils/offl
 import { generateIdempotencyKey, generateRegistrationRef } from '../utils/regId';
 import { computeEventRankings, computeWeightedTotal } from '../utils/scoring';
 
-const STORAGE_KEY = 'christmas_2026_platform_state_v1';
+const STORAGE_KEY = 'christmas_2026_platform_state_v2';
 
 interface PersistedState {
   events: EventRecord[];
@@ -54,7 +53,7 @@ function loadInitialState(): PersistedState {
           registrations: parsed.registrations || [],
           judges: parsed.judges || createInitialJudges(),
           results: parsed.results || {},
-          announcements: parsed.announcements || INITIAL_ANNOUNCEMENTS,
+          announcements: parsed.announcements || [],
           auditLogs: parsed.auditLogs || [],
           systemControls: parsed.systemControls || INITIAL_SYSTEM_CONTROLS,
         };
@@ -68,7 +67,7 @@ function loadInitialState(): PersistedState {
     registrations: [],
     judges: createInitialJudges(),
     results: {},
-    announcements: INITIAL_ANNOUNCEMENTS,
+    announcements: [], // No pre-loaded dummy announcements; Admin-created only
     auditLogs: [],
     systemControls: INITIAL_SYSTEM_CONTROLS,
   };
@@ -143,7 +142,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [evaluations, setEvaluations] = useState<JudgeEvaluation[]>([]);
   const [session, setSession] = useState<SessionUser | null>(null);
-  const [activeSessionToken, setActiveSessionToken] = useState<string | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTabId>('monitoring');
   const [projectorMode, setProjectorMode] = useState<boolean>(() => {
     try {
@@ -206,6 +204,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
+  // Sync Admin Announcements live from Firestore across all devices
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    const unsub = onSnapshot(doc(db, 'platform_config', 'announcements'), (snap) => {
+      const data = snap.data() as { list?: Announcement[] } | undefined;
+      if (Array.isArray(data?.list)) {
+        setState((prev) => ({ ...prev, announcements: data.list! }));
+      }
+    });
+    return () => unsub();
+  }, []);
+
   // Load offline evaluations from IndexedDB on boot
   useEffect(() => {
     void getAllLocalEvaluations().then((items) => {
@@ -224,64 +234,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('offline', onOffline);
     };
   }, []);
-
-  // Register a unique session token for single-device enforcement
-  const registerSingleDeviceSession = useCallback(async (email: string, role: string) => {
-    const token =
-      typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    setActiveSessionToken(token);
-    try {
-      localStorage.setItem(`active_session_${email}`, token);
-    } catch {
-      // ignore
-    }
-    if (isFirebaseConfigured && db) {
-      try {
-        await setDoc(
-          doc(db, 'active_sessions', email),
-          { token, role, updatedAt: Date.now() },
-          { merge: true }
-        );
-      } catch {
-        // ignore if Firestore rules block
-      }
-    }
-  }, []);
-
-  // Automatically sign out this device if the same account logs in elsewhere
-  useEffect(() => {
-    if (!session?.email || !activeSessionToken) return;
-    const email = session.email.toLowerCase();
-
-    let unsubFirestore: (() => void) | undefined;
-    if (isFirebaseConfigured && db) {
-      unsubFirestore = onSnapshot(doc(db, 'active_sessions', email), (snap) => {
-        const data = snap.data() as { token?: string } | undefined;
-        if (data?.token && data.token !== activeSessionToken) {
-          setSession(null);
-          setActiveSessionToken(null);
-          if (auth) void signOut(auth);
-          showToast('Signed out: This account was logged in on another device.', 'warning');
-        }
-      });
-    }
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === `active_session_${email}` && e.newValue && e.newValue !== activeSessionToken) {
-        setSession(null);
-        setActiveSessionToken(null);
-        showToast('Signed out: This account was opened in another tab.', 'warning');
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      if (unsubFirestore) unsubFirestore();
-      window.removeEventListener('storage', onStorage);
-    };
-  }, [activeSessionToken, session?.email, showToast]);
 
   const appendAudit = useCallback(
     (action: AuditAction, target: string, reason?: string, metadata?: string, actorOverride?: SessionUser | null) => {
@@ -304,6 +256,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [session]
   );
 
+  // Multi-device login allowed (no single-device token lock)
   const loginWithRole = useCallback(
     (role: Exclude<UserRole, 'public'>, email: string, name: string, judgeSlotId?: JudgeSlotId) => {
       const cleanEmail = email.trim().toLowerCase();
@@ -335,11 +288,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         judgeSlotId: resolvedJudgeSlot,
       };
       setSession(nextSession);
-      void registerSingleDeviceSession(cleanEmail, role);
       appendAudit('auth_login', `role:${role}`, 'Session started', undefined, nextSession);
       showToast(`Signed in as ${nextSession.name} (${role.toUpperCase()})`, 'success');
     },
-    [appendAudit, registerSingleDeviceSession, showToast, state.judges]
+    [appendAudit, showToast, state.judges]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -368,13 +320,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         judgeSlotId: judgeMatch?.id,
       };
       setSession(nextSession);
-      void registerSingleDeviceSession(email, role);
       appendAudit('auth_login', `google:${role}`, 'Firebase Google Sign-In', undefined, nextSession);
       showToast(`Welcome ${name} (${role})`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google sign-in failed', 'warning');
     }
-  }, [appendAudit, registerSingleDeviceSession, showToast, state.judges]);
+  }, [appendAudit, showToast, state.judges]);
 
   const logout = useCallback(async () => {
     appendAudit('auth_logout', session?.email || 'session');
@@ -386,7 +337,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setSession(null);
-    setActiveSessionToken(null);
     showToast('Signed out safely. Any unsynced local judging data remains preserved.', 'info');
   }, [appendAudit, session, showToast]);
 
@@ -405,6 +355,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, showToast]
   );
 
+  // Direct Registration — Auto-approved with instant Receipt ID
   const createRegistration = useCallback(
     (input: {
       eventId: string;
@@ -461,8 +412,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           registrations: nextRegistrations,
         };
       });
-      appendAudit('registration_create', reg.referenceId, `Auto-approved registration for ${event.id}`);
-      showToast(`Registration confirmed! Receipt ID: ${reg.referenceId}`, 'success');
+      appendAudit('registration_create', reg.referenceId, `Direct registration for ${event.id}`);
+      showToast(`Registered! Your Attendance ID: ${reg.referenceId}`, 'success');
       return reg;
     },
     [appendAudit, session, showToast, state.events, state.registrations, state.systemControls]
@@ -526,7 +477,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         };
       });
       appendAudit('judge_assign', judge.id, `Assigned ${judge.assignedEventIds.length} events`);
-      showToast(`Updated ${judge.name} assignments`, 'success');
+      showToast(`Updated ${judge.name}`, 'success');
     },
     [activeRole, appendAudit, showToast]
   );
@@ -554,31 +505,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, session, showToast]
   );
 
-  // Sync a single evaluation with server / Firestore & return confirmed object
+  // Sync a single evaluation directly to Firestore
   const pushEvaluationToServer = useCallback(
     async (evaluation: JudgeEvaluation): Promise<JudgeEvaluation> => {
       if (!effectiveOnline) {
         return { ...evaluation, syncStatus: evaluation.submitted ? 'sync-pending' : 'local-only' };
       }
       try {
-        let syncedAtIso = new Date().toISOString();
-        try {
-          const res = await fetch('/api/evaluations/ack', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              idempotencyKey: evaluation.idempotencyKey,
-              evaluationId: evaluation.id,
-            }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as { syncedAtIso?: string };
-            if (data.syncedAtIso) syncedAtIso = data.syncedAtIso;
-          }
-        } catch {
-          // If static preview without API, continue with Firestore or local ack
-        }
-
+        const syncedAtIso = new Date().toISOString();
         if (isFirebaseConfigured && db) {
           await setDoc(doc(db, 'evaluations', evaluation.id), {
             ...evaluation,
@@ -586,7 +520,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             serverSyncedAtIso: syncedAtIso,
           });
         }
-
         return {
           ...evaluation,
           syncStatus: 'server-confirmed',
@@ -597,7 +530,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         return {
           ...evaluation,
           syncStatus: 'sync-failed',
-          syncError: err instanceof Error ? err.message : 'Sync failed; retained safely in IndexedDB.',
+          syncError: err instanceof Error ? err.message : 'Sync failed; saved safely in IndexedDB.',
         };
       }
     },
@@ -658,21 +591,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         nextEval = await pushEvaluationToServer(nextEval);
         await saveEvaluationToIndexedDB(nextEval);
         appendAudit('evaluation_submit', evalId, `Total: ${totalScore}/${maxPossibleScore}`);
-        showToast('Evaluation submitted & server-confirmed.', 'success');
+        showToast('Score submitted & synced to server.', 'success');
       } else if (input.submit) {
-        appendAudit(
-          'evaluation_local_save',
-          evalId,
-          blockedByEmergency ? 'Saved locally during emergency pause' : 'Saved offline; queued for sync'
-        );
-        showToast(
-          blockedByEmergency
-            ? 'Platform paused: evaluation safely saved locally in IndexedDB (not yet synced).'
-            : 'Offline: evaluation saved locally in IndexedDB and queued for sync.',
-          'warning'
-        );
+        appendAudit('evaluation_local_save', evalId, 'Saved offline; queued for auto-sync');
+        showToast('Offline: Score saved safely on device. Will auto-sync when online.', 'warning');
       } else {
-        showToast('Draft autosaved locally (not yet submitted).', 'info');
+        showToast('Draft saved locally.', 'info');
       }
 
       setEvaluations((prev) => {
@@ -699,41 +623,50 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  // Efficient parallel batch sync
   const syncPendingEvaluations = useCallback(async () => {
     if (!effectiveOnline) {
-      showToast('Still offline. Pending evaluations remain safely stored in IndexedDB.', 'warning');
+      showToast('Still offline. Pending scores are safe on your device.', 'warning');
       return;
     }
     if (state.systemControls.fullPlatformPause || state.systemControls.stoppedFunctions.judging) {
-      showToast('Judging sync is paused by Admin Emergency Control. Local data is preserved.', 'warning');
       return;
     }
     const pending = evaluations.filter(
       (e) => e.syncStatus === 'sync-pending' || e.syncStatus === 'sync-failed'
     );
-    if (pending.length === 0) {
-      showToast('All submitted evaluations are already server-confirmed.', 'info');
-      return;
-    }
+    if (pending.length === 0) return;
 
-    const updatedMap = new Map<string, JudgeEvaluation>();
-    for (const item of pending) {
-      const synced = await pushEvaluationToServer(item);
-      await saveEvaluationToIndexedDB(synced);
-      updatedMap.set(synced.id, synced);
-    }
+    const syncedList = await Promise.all(
+      pending.map(async (item) => {
+        const synced = await pushEvaluationToServer(item);
+        await saveEvaluationToIndexedDB(synced);
+        return synced;
+      })
+    );
 
+    const updatedMap = new Map(syncedList.map((s) => [s.id, s]));
     setEvaluations((prev) => prev.map((e) => updatedMap.get(e.id) || e));
-    showToast(`Synchronized ${pending.length} evaluation(s) with server.`, 'success');
+    const confirmedCount = syncedList.filter((s) => s.syncStatus === 'server-confirmed').length;
+    if (confirmedCount > 0) {
+      showToast(`Auto-synced ${confirmedCount} score(s) to server.`, 'success');
+    }
   }, [effectiveOnline, evaluations, pushEvaluationToServer, showToast, state.systemControls]);
 
+  // Auto-sync immediately when online + periodic 15s retry for failed/pending items
   useEffect(() => {
     if (!effectiveOnline) return;
-    const hasPending = evaluations.some((e) => e.syncStatus === 'sync-pending');
-    if (hasPending && !state.systemControls.fullPlatformPause && !state.systemControls.stoppedFunctions.judging) {
+    const hasPending = evaluations.some(
+      (e) => e.syncStatus === 'sync-pending' || e.syncStatus === 'sync-failed'
+    );
+    if (!hasPending) return;
+
+    void syncPendingEvaluations();
+    const interval = setInterval(() => {
       void syncPendingEvaluations();
-    }
-  }, [effectiveOnline, evaluations, state.systemControls, syncPendingEvaluations]);
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [effectiveOnline, evaluations, syncPendingEvaluations]);
 
   const reopenEvaluation = useCallback(
     async (evaluationId: string, reason: string) => {
@@ -749,7 +682,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       await saveEvaluationToIndexedDB(reopened);
       setEvaluations((prev) => prev.map((e) => (e.id === evaluationId ? reopened : e)));
       appendAudit('evaluation_reopen', evaluationId, reason);
-      showToast('Evaluation reopened for judge correction (audited).', 'info');
+      showToast('Evaluation reopened for judge correction.', 'info');
     },
     [activeRole, appendAudit, evaluations, showToast]
   );
@@ -774,7 +707,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         results: { ...prev.results, [eventId]: record },
       }));
       appendAudit('result_approve', eventId, `Approved rankings (${rankings.length} entries)`);
-      showToast(`Results approved for ${event.name}. Ready to publish.`, 'success');
+      showToast(`Results approved for ${event.name}.`, 'success');
     },
     [activeRole, appendAudit, evaluations, session, showToast, state.events, state.registrations, state.results]
   );
@@ -808,6 +741,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, showToast, state.results, state.systemControls]
   );
 
+  // Admin-only announcements synced live to Firestore
   const addAnnouncement = useCallback(
     (title: string, message: string) => {
       if (activeRole !== 'admin') return;
@@ -819,10 +753,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         createdAtIso: new Date().toISOString(),
         isPublic: true,
       };
-      setState((prev) => ({
-        ...prev,
-        announcements: [item, ...prev.announcements],
-      }));
+      setState((prev) => {
+        const nextAnnouncements = [item, ...prev.announcements];
+        if (isFirebaseConfigured && db) {
+          void setDoc(
+            doc(db, 'platform_config', 'announcements'),
+            { list: nextAnnouncements },
+            { merge: true }
+          );
+        }
+        return {
+          ...prev,
+          announcements: nextAnnouncements,
+        };
+      });
       appendAudit('announcement_create', item.id, title);
       showToast('Public announcement posted.', 'success');
     },
@@ -842,7 +786,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         },
       }));
       appendAudit('emergency_function_stop', fn, `${stop ? 'STOPPED' : 'RESUMED'}: ${reason}`);
-      showToast(`Function "${fn}" ${stop ? 'EMERGENCY STOPPED' : 'resumed'}. Local data preserved.`, 'warning');
+      showToast(`Function "${fn}" ${stop ? 'EMERGENCY STOPPED' : 'resumed'}.`, 'warning');
     },
     [activeRole, appendAudit, showToast]
   );
@@ -862,12 +806,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         },
       }));
       appendAudit('emergency_platform_pause', 'global', `${pause ? 'PAUSED' : 'RESUMED'}: ${reason}`);
-      showToast(
-        pause
-          ? 'FULL-PLATFORM EMERGENCY PAUSE ACTIVE. Local judging data preserved.'
-          : 'Platform resumed from emergency pause.',
-        'warning'
-      );
+      showToast(pause ? 'FULL-PLATFORM PAUSE ACTIVE.' : 'Platform resumed.', 'warning');
     },
     [activeRole, appendAudit, session, showToast]
   );
