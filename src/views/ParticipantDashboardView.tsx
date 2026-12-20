@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { EventRecord, TeamMember } from '../types/christmas';
+import type { EventRecord, GenderCategory, TeamMember } from '../types/christmas';
 import {
   eventMatchesSearch,
   formatEligibilityNote,
@@ -51,6 +51,19 @@ export function ParticipantDashboardView() {
   } = usePlatform();
 
   const t = getParticipantUiText(language);
+  const isTa = language === 'ta';
+
+  const getGenderRuleLabel = (cat?: GenderCategory) => {
+    if (cat === 'boys') return isTa ? 'ஆண்கள் மட்டும்' : 'Boys / Men Only';
+    if (cat === 'girls') return isTa ? 'பெண்கள் மட்டும்' : 'Girls / Women Only';
+    return isTa ? 'அனைவருக்கும்' : 'Open / All';
+  };
+
+  const getGenderChipClass = (cat?: GenderCategory) => {
+    if (cat === 'boys') return 'border-sky-500/35 bg-sky-950/75 text-sky-300';
+    if (cat === 'girls') return 'border-pink-500/35 bg-pink-950/75 text-pink-300';
+    return 'border-white/12 bg-white/5 text-silver/75';
+  };
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.eventNumber - b.eventNumber),
@@ -61,6 +74,7 @@ export function ParticipantDashboardView() {
   const [participantName, setParticipantName] = useState(session?.name || '');
   const [participantEmail, setParticipantEmail] = useState(session?.email || '');
   const [phone, setPhone] = useState('');
+  const [gender, setGender] = useState<'male' | 'female' | ''>('');
   const [teamName, setTeamName] = useState('');
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [eventSearch, setEventSearch] = useState('');
@@ -117,6 +131,13 @@ export function ParticipantDashboardView() {
   const selectedAlready = !!selectedEvent && registeredEventIds.has(selectedEvent.id);
   const selectedBlocked =
     !!selectedEvent && (globalRegBlocked || !selectedEvent.registrationOpen);
+
+  const reqGender: GenderCategory = selectedEvent?.genderCategory || 'open';
+  const genderMismatch =
+    (reqGender === 'boys' && gender === 'female') ||
+    (reqGender === 'girls' && gender === 'male');
+  const genderMissing =
+    (reqGender === 'boys' || reqGender === 'girls') && gender === '';
 
   const publicAnnouncements = useMemo(
     () => announcements.filter((a) => a.isPublic),
@@ -183,6 +204,30 @@ export function ParticipantDashboardView() {
         kind: 'blocked',
         title: t.popupClosedTitle,
         message: t.popupClosedMsg,
+        eventName: `#${paddedNum} ${eventTitle}`,
+      });
+      return;
+    }
+
+    if (genderMissing) {
+      setPopup({
+        kind: 'error',
+        title: isTa ? 'பாலினத்தைத் தேர்ந்தெடுக்கவும்' : 'Select Your Gender',
+        message: isTa
+          ? `இந்தப் போட்டி (${getGenderRuleLabel(reqGender)}) கட்டுப்பாடு கொண்டது. தயவுசெய்து ஆண் / பெண் என்பதைத் தேர்ந்தெடுக்கவும்.`
+          : `This event is restricted to ${getGenderRuleLabel(reqGender)}. Please select Male / Boy or Female / Girl first.`,
+        eventName: `#${paddedNum} ${eventTitle}`,
+      });
+      return;
+    }
+
+    if (genderMismatch) {
+      setPopup({
+        kind: 'blocked',
+        title: isTa ? 'பதிவு அனுமதி இல்லை' : 'Restricted by Gender Rule',
+        message: isTa
+          ? `இந்தப் போட்டி ${getGenderRuleLabel(reqGender)} பிரிவினருக்கு மட்டும்.`
+          : `You cannot register for this event. It is restricted to ${getGenderRuleLabel(reqGender)}.`,
         eventName: `#${paddedNum} ${eventTitle}`,
       });
       return;
@@ -256,6 +301,7 @@ export function ParticipantDashboardView() {
       participantName: cleanName,
       participantEmail: cleanEmail,
       phone: cleanPhone,
+      gender: gender || undefined,
       teamName: selectedEvent.participationType === 'team' ? teamName.trim() : undefined,
       teamMembers: selectedEvent.participationType === 'team' ? cleanedMembers : undefined,
     });
@@ -351,7 +397,7 @@ export function ParticipantDashboardView() {
             {selectedEvent && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                  selectedBlocked
+                  selectedBlocked || genderMismatch
                     ? 'bg-rose-950/90 text-rose-300'
                     : selectedIsFull
                     ? 'bg-amber-950/90 text-amber-300'
@@ -360,14 +406,20 @@ export function ParticipantDashboardView() {
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    selectedBlocked
+                    selectedBlocked || genderMismatch
                       ? 'bg-rose-400'
                       : selectedIsFull
                       ? 'bg-amber-400'
                       : 'animate-pulse bg-emerald-400'
                   }`}
                 />
-                {selectedBlocked ? t.pillBlocked : selectedIsFull ? t.pillFull : t.pillOpen}
+                {selectedBlocked
+                  ? t.pillBlocked
+                  : genderMismatch
+                  ? getGenderRuleLabel(reqGender)
+                  : selectedIsFull
+                  ? t.pillFull
+                  : t.pillOpen}
               </span>
             )}
           </div>
@@ -386,6 +438,8 @@ export function ParticipantDashboardView() {
                 const c = eventCounts.get(ev.id) || 0;
                 const closed = globalRegBlocked || !ev.registrationOpen;
                 const full = ev.capacity !== null && c >= ev.capacity;
+                const g = ev.genderCategory || 'open';
+                const gTag = g === 'boys' ? ' [BOYS]' : g === 'girls' ? ' [GIRLS]' : '';
                 let tag = '';
                 if (closed) tag = ` [${t.tagClosed}]`;
                 else if (full) tag = ` [${t.tagFull}]`;
@@ -395,24 +449,33 @@ export function ParticipantDashboardView() {
                 const mode = getModeLabel(ev.participationType, language);
                 return (
                   <option key={ev.id} value={ev.id}>
-                    #{num} {label} ({mode}){tag}
+                    #{num} {label} ({mode}){gTag}{tag}
                   </option>
                 );
               })}
             </select>
             {selectedEvent && (
               <div className="mt-2 rounded-xl border border-white/8 bg-[#05130f]/75 px-3 py-2 text-[11px] text-silver/80">
-                <span className="font-semibold text-gold-soft">
-                  {getModeLabel(selectedEvent.participationType, language)}
-                  {selectedEvent.participationType === 'team'
-                    ? ` | ${t.max} ${selectedEvent.maxTeamSize}`
-                    : ''}
-                </span>
-                {selectedEvent.capacity !== null && (
-                  <span className="ml-2 font-mono text-emerald-300">
-                    {selectedCount} / {selectedEvent.capacity} {t.filled}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-gold-soft">
+                    {getModeLabel(selectedEvent.participationType, language)}
+                    {selectedEvent.participationType === 'team'
+                      ? ` | ${t.max} ${selectedEvent.maxTeamSize}`
+                      : ''}
                   </span>
-                )}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getGenderChipClass(
+                      selectedEvent.genderCategory
+                    )}`}
+                  >
+                    {getGenderRuleLabel(selectedEvent.genderCategory)}
+                  </span>
+                  {selectedEvent.capacity !== null && (
+                    <span className="font-mono text-emerald-300">
+                      {selectedCount} / {selectedEvent.capacity} {t.filled}
+                    </span>
+                  )}
+                </div>
                 {selectedEvent.eligibilityNote && (
                   <p className="mt-1 leading-relaxed text-text-secondary">
                     {formatEligibilityNote(selectedEvent, language)}
@@ -426,6 +489,15 @@ export function ParticipantDashboardView() {
             <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-200">
               <Lock className="h-4 w-4 shrink-0" />
               {globalRegBlocked ? t.blockedNoticeGlobal : t.blockedNoticeEvent}
+            </div>
+          )}
+
+          {!selectedBlocked && genderMismatch && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-200">
+              <Ban className="h-4 w-4 shrink-0" />
+              {isTa
+                ? `தடை செய்யப்பட்டது: இந்தப் போட்டி ${getGenderRuleLabel(reqGender)} பிரிவினருக்கு மட்டும்.`
+                : `Blocked: This event is restricted to ${getGenderRuleLabel(reqGender)}.`}
             </div>
           )}
 
@@ -458,6 +530,39 @@ export function ParticipantDashboardView() {
                 placeholder={t.phonePlaceholder}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-silver/85">
+              {isTa ? 'பாலினம்' : 'Gender'}
+              {(reqGender === 'boys' || reqGender === 'girls') && (
+                <span className="ml-1 text-rose-300">*</span>
+              )}
+            </label>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setGender('male')}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  gender === 'male'
+                    ? 'border-sky-400 bg-sky-600/30 text-sky-100'
+                    : 'border-white/12 bg-surface-secondary text-silver/80 hover:border-sky-400/40'
+                }`}
+              >
+                {isTa ? 'ஆண் / பையன்' : 'Male / Boy'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setGender('female')}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  gender === 'female'
+                    ? 'border-pink-400 bg-pink-600/30 text-pink-100'
+                    : 'border-white/12 bg-surface-secondary text-silver/80 hover:border-pink-400/40'
+                }`}
+              >
+                {isTa ? 'பெண் / சிறுமி' : 'Female / Girl'}
+              </button>
             </div>
           </div>
 
@@ -537,7 +642,7 @@ export function ParticipantDashboardView() {
           <button
             type="submit"
             className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-bold transition ${
-              selectedBlocked || selectedIsFull
+              selectedBlocked || selectedIsFull || genderMismatch
                 ? 'border border-rose-500/40 bg-rose-950/70 text-rose-200 hover:bg-rose-950'
                 : 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-[0_10px_28px_-8px_rgba(16,185,129,0.55)] hover:brightness-110'
             }`}
@@ -545,6 +650,10 @@ export function ParticipantDashboardView() {
             {selectedBlocked ? (
               <>
                 <Lock className="h-4 w-4" /> {t.submitBlocked}
+              </>
+            ) : genderMismatch ? (
+              <>
+                <Ban className="h-4 w-4" /> {isTa ? `தடை (${getGenderRuleLabel(reqGender)})` : `Restricted (${getGenderRuleLabel(reqGender)})`}
               </>
             ) : selectedIsFull ? (
               <>
@@ -582,6 +691,10 @@ export function ParticipantDashboardView() {
               const isFull = ev.capacity !== null && count >= ev.capacity;
               const isMine = registeredEventIds.has(ev.id);
               const isPicked = selectedEvent?.id === ev.id;
+              const evGender = ev.genderCategory || 'open';
+              const isGenderBlocked =
+                (evGender === 'boys' && gender === 'female') ||
+                (evGender === 'girls' && gender === 'male');
 
               return (
                 <button
@@ -594,10 +707,12 @@ export function ParticipantDashboardView() {
                   className={`rounded-2xl border p-3.5 text-left transition ${
                     isPicked
                       ? 'border-gold bg-gold/12 shadow'
+                      : isGenderBlocked
+                      ? 'border-white/5 bg-surface-secondary/35 opacity-70 hover:border-rose-400/35'
                       : 'border-white/8 bg-surface-secondary/60 hover:border-gold/35 hover:bg-surface-secondary'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-mono text-[10px] font-bold text-gold">
                       #{String(ev.eventNumber).padStart(2, '0')} |{' '}
                       {getModeLabel(ev.participationType, language)}
@@ -609,6 +724,10 @@ export function ParticipantDashboardView() {
                     ) : isBlocked ? (
                       <span className="rounded-full bg-rose-950 px-2 py-0.5 text-[10px] font-bold text-rose-300">
                         {t.statusBlocked}
+                      </span>
+                    ) : isGenderBlocked ? (
+                      <span className="rounded-full bg-rose-950 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                        {isTa ? 'தடை' : 'Blocked'}
                       </span>
                     ) : isFull ? (
                       <span className="rounded-full bg-amber-950 px-2 py-0.5 text-[10px] font-bold text-amber-300">
@@ -623,7 +742,14 @@ export function ParticipantDashboardView() {
                   <div className="mt-1.5 text-xs font-semibold leading-snug text-white">
                     {formatEventName(ev, language)}
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[10px] text-silver/65">
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[10px] text-silver/65">
+                    <span
+                      className={`rounded-full border px-1.5 py-0.5 font-semibold ${getGenderChipClass(
+                        ev.genderCategory
+                      )}`}
+                    >
+                      {getGenderRuleLabel(ev.genderCategory)}
+                    </span>
                     <span>
                       {t.eventLabel}: {getStatusLabel(ev.status, language)}
                     </span>
@@ -718,12 +844,17 @@ export function ParticipantDashboardView() {
                     </button>
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-silver/70">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-silver/70">
                     <span>
                       {t.attendanceLabel}:{' '}
                       <strong className="text-white">
                         {getAttendanceLabel(reg.attendanceStatus, language)}
                       </strong>
+                      {reg.gender && (
+                        <span className="ml-2 uppercase text-silver/60">
+                          ({reg.gender === 'male' ? (isTa ? 'ஆண்' : 'Male') : isTa ? 'பெண்' : 'Female'})
+                        </span>
+                      )}
                     </span>
                     <span>{new Date(reg.createdAtIso).toLocaleString()}</span>
                   </div>

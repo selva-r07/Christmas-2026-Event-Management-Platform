@@ -5,9 +5,13 @@ import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   INITIAL_SYSTEM_CONTROLS,
   PRIMARY_ADMIN_EMAIL,
-  createInitial23Events,
   createInitialJudges,
 } from '../data/defaults';
+import {
+  applyOfficial23Events,
+  createOfficial23Events,
+  upgradePlaceholderEvents,
+} from '../data/officialEvents2026';
 import type {
   AdminTabId,
   Announcement,
@@ -18,10 +22,12 @@ import type {
   EmergencyFunctionKey,
   EventRecord,
   EventResultRecord,
+  GenderCategory,
   JudgeEvaluation,
   JudgeProfile,
   JudgeSlotId,
   ParticipantRegistration,
+  ParticipationType,
   SessionUser,
   SystemControls,
   ToastMessage,
@@ -85,8 +91,9 @@ function loadInitialState(): PersistedState {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
       if (Array.isArray(parsed.events) && parsed.events.length > 0) {
+        const { events } = upgradePlaceholderEvents(parsed.events);
         return {
-          events: parsed.events,
+          events,
           registrations: parsed.registrations || [],
           judges:
             Array.isArray(parsed.judges) && parsed.judges.length > 0
@@ -100,10 +107,10 @@ function loadInitialState(): PersistedState {
       }
     }
   } catch {
-    // fallback to defaults
+    // fallback to official poster defaults
   }
   return {
-    events: createInitial23Events(),
+    events: createOfficial23Events(),
     registrations: [],
     judges: createInitialJudges(),
     results: {},
@@ -135,6 +142,20 @@ function loadSavedLanguage(): AppLanguage {
     // ignore
   }
   return 'en';
+}
+
+interface AddEventInput {
+  name: string;
+  nameTa?: string;
+  description?: string;
+  descriptionTa?: string;
+  participationType: ParticipationType;
+  maxTeamSize: number;
+  capacity: number | null;
+  genderCategory: GenderCategory;
+  eligibilityNote?: string;
+  eligibilityNoteTa?: string;
+  registrationOpen?: boolean;
 }
 
 interface PlatformContextValue {
@@ -179,13 +200,16 @@ interface PlatformContextValue {
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 
+  addEvent: (input: AddEventInput) => EventRecord | null;
   updateEvent: (event: EventRecord) => void;
   syncEventsToCloud: (overrideList?: EventRecord[]) => Promise<void>;
+  loadOfficialPosterEvents: () => Promise<void>;
   createRegistration: (input: {
     eventId: string;
     participantName: string;
     participantEmail: string;
     phone: string;
+    gender?: 'male' | 'female';
     teamName?: string;
     teamMembers?: { name: string; phone?: string }[];
   }) => ParticipantRegistration | null;
@@ -365,11 +389,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const mergeEvents = () => {
       if (legacyEventsRef.current.length === 0 && atomicEventsRef.current.length === 0) return;
-      const map = new Map<string, EventRecord>();
-      for (const e of legacyEventsRef.current) map.set(e.id, e);
-      for (const e of atomicEventsRef.current) map.set(e.id, e);
-      const list = Array.from(map.values()).sort((a, b) => a.eventNumber - b.eventNumber);
-      setState((prev) => ({ ...prev, events: list }));
+      setState((prev) => {
+        const map = new Map<string, EventRecord>();
+        for (const e of prev.events) map.set(e.id, e);
+        for (const e of legacyEventsRef.current) map.set(e.id, e);
+        for (const e of atomicEventsRef.current) map.set(e.id, e);
+        const list = Array.from(map.values()).sort((a, b) => a.eventNumber - b.eventNumber);
+        return { ...prev, events: upgradePlaceholderEvents(list).events };
+      });
     };
 
     const mergeRegistrations = () => {
@@ -731,11 +758,91 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [appendAudit, session, showToast]);
 
+  const addEvent = useCallback(
+    (input: AddEventInput): EventRecord | null => {
+      if (activeRole !== 'admin') return null;
+      const cleanName = input.name.trim();
+      if (!cleanName) {
+        showToast('Event name is required.', 'warning');
+        return null;
+      }
+
+      const currentEvents = stateRef.current.events;
+      const maxNum = currentEvents.reduce((max, e) => Math.max(max, e.eventNumber), 0);
+      const nextNum = maxNum + 1;
+      let nextId = `evt_${String(nextNum).padStart(2, '0')}`;
+      if (currentEvents.some((e) => e.id === nextId)) {
+        nextId = `evt_${nextNum}_${Date.now().toString(36)}`;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newEvent: EventRecord = {
+        id: nextId,
+        eventNumber: nextNum,
+        name: cleanName,
+        ...(input.nameTa?.trim() ? { nameTa: input.nameTa.trim() } : {}),
+        description: input.description?.trim() || 'Official Christmas 2026 event.',
+        ...(input.descriptionTa?.trim() ? { descriptionTa: input.descriptionTa.trim() } : {}),
+        isOfficialNameConfirmed: true,
+        participationType: input.participationType,
+        genderCategory: input.genderCategory || 'open',
+        maxTeamSize:
+          input.participationType === 'team' ? Math.max(2, Number(input.maxTeamSize) || 2) : 1,
+        capacity: input.capacity,
+        eligibilityNote: input.eligibilityNote?.trim() || '',
+        ...(input.eligibilityNoteTa?.trim()
+          ? { eligibilityNoteTa: input.eligibilityNoteTa.trim() }
+          : {}),
+        registrationOpen: input.registrationOpen ?? true,
+        status: 'not_started',
+        criteriaConfigVersion: 1,
+        criteria: [
+          { id: 'c1', label: 'Skill & Execution', labelTa: 'திறமை & செயல்பாடு', maxMarks: 25, weight: 1 },
+          { id: 'c2', label: 'Rules & Discipline', labelTa: 'விதிமுறை & ஒழுக்கம்', maxMarks: 25, weight: 1 },
+          { id: 'c3', label: 'Presentation & Spirit', labelTa: 'வெளிப்பாடு & உற்சாகம்', maxMarks: 25, weight: 1 },
+          { id: 'c4', label: 'Overall Performance', labelTa: 'ஒட்டுமொத்த செயல்பாடு', maxMarks: 25, weight: 1 },
+        ],
+        tieBreakRule: 'pending_confirmation',
+        updatedAtIso: nowIso,
+      };
+
+      atomicEventsRef.current = [
+        newEvent,
+        ...atomicEventsRef.current.filter((e) => e.id !== newEvent.id),
+      ].sort((a, b) => a.eventNumber - b.eventNumber);
+
+      setState((prev) => ({
+        ...prev,
+        events: [...prev.events, newEvent].sort((a, b) => a.eventNumber - b.eventNumber),
+      }));
+
+      if (isFirebaseConfigured && db) {
+        try {
+          void setDoc(doc(db, 'events', newEvent.id), cleanForFirestore(newEvent)).catch(() =>
+            showToast('Saved locally. Cloud sync failed - check connection.', 'warning')
+          );
+        } catch {
+          showToast('Saved locally. Cloud sync failed - check connection.', 'warning');
+        }
+      }
+
+      appendAudit(
+        'event_create',
+        newEvent.id,
+        `Added #${nextNum} ${cleanName} (${newEvent.genderCategory})`
+      );
+      showToast(`Added Event #${nextNum}: ${cleanName}`, 'success');
+      return newEvent;
+    },
+    [activeRole, appendAudit, showToast]
+  );
+
   const updateEvent = useCallback(
     (updated: EventRecord) => {
       if (activeRole !== 'admin') return;
       const savedEvent: EventRecord = {
         ...updated,
+        genderCategory: updated.genderCategory || 'open',
         updatedAtIso: new Date().toISOString(),
       };
       atomicEventsRef.current = [
@@ -770,6 +877,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (activeRole !== 'admin') return;
       const source = (overrideList || stateRef.current.events).map((e) => ({
         ...e,
+        genderCategory: e.genderCategory || 'open',
         updatedAtIso: new Date().toISOString(),
       }));
       const sorted = [...source].sort((a, b) => a.eventNumber - b.eventNumber);
@@ -799,12 +907,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, showToast]
   );
 
+  const loadOfficialPosterEvents = useCallback(async () => {
+    if (activeRole !== 'admin') return;
+    const merged = applyOfficial23Events(stateRef.current.events);
+    await syncEventsToCloud(merged);
+  }, [activeRole, syncEventsToCloud]);
+
   const createRegistration = useCallback(
     (input: {
       eventId: string;
       participantName: string;
       participantEmail: string;
       phone: string;
+      gender?: 'male' | 'female';
       teamName?: string;
       teamMembers?: { name: string; phone?: string }[];
     }): ParticipantRegistration | null => {
@@ -819,6 +934,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       const event = current.events.find((e) => e.id === input.eventId);
       if (!event || !event.registrationOpen) {
         showToast('Registration is closed for this event.', 'warning');
+        return null;
+      }
+
+      const requiredGender = event.genderCategory || 'open';
+      if (requiredGender === 'boys' && input.gender !== 'male') {
+        showToast(
+          input.gender === 'female'
+            ? `Blocked: Event #${event.eventNumber} is for Boys / Men only.`
+            : 'Please select your gender (Male / Boy) to register for this event.',
+          'warning'
+        );
+        return null;
+      }
+      if (requiredGender === 'girls' && input.gender !== 'female') {
+        showToast(
+          input.gender === 'male'
+            ? `Blocked: Event #${event.eventNumber} is for Girls / Women only.`
+            : 'Please select your gender (Female / Girl) to register for this event.',
+          'warning'
+        );
         return null;
       }
 
@@ -852,6 +987,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         participantName: input.participantName.trim(),
         participantEmail: cleanEmail,
         phone: input.phone.trim(),
+        ...(input.gender ? { gender: input.gender } : {}),
         participationType: event.participationType,
         teamName: event.participationType === 'team' ? input.teamName?.trim() : undefined,
         teamMembers: event.participationType === 'team' ? input.teamMembers : undefined,
@@ -1559,8 +1695,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         loginJudgeWithCredentials,
         loginWithGoogle,
         logout,
+        addEvent,
         updateEvent,
         syncEventsToCloud,
+        loadOfficialPosterEvents,
         createRegistration,
         reviewRegistration,
         markParticipantAttendance,

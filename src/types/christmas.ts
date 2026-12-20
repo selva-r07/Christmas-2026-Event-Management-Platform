@@ -5,6 +5,7 @@ export type JudgeSlotId = string;
 export const JUDGE_SLOT_IDS: readonly JudgeSlotId[] = ['j1', 'j2', 'j3'] as const;
 
 export type ParticipationType = 'individual' | 'team';
+export type GenderCategory = 'boys' | 'girls' | 'open';
 export type EventLifecycleStatus = 'not_started' | 'active' | 'paused' | 'stopped';
 export type RegistrationStatus = 'pending' | 'approved' | 'rejected';
 export type AttendanceStatus = 'unmarked' | 'present' | 'absent';
@@ -38,6 +39,7 @@ export interface EventRecord {
   descriptionTa?: string;
   isOfficialNameConfirmed: boolean;
   participationType: ParticipationType;
+  genderCategory?: GenderCategory;
   maxTeamSize: number;
   capacity: number | null;
   eligibilityNote: string;
@@ -66,6 +68,7 @@ export interface ParticipantRegistration {
   participantName: string;
   participantEmail: string;
   phone: string;
+  gender?: 'male' | 'female';
   participationType: ParticipationType;
   teamName?: string;
   teamMembers?: TeamMember[];
@@ -150,6 +153,7 @@ export interface Announcement {
 export type AuditAction =
   | 'auth_login'
   | 'auth_logout'
+  | 'event_create'
   | 'event_update'
   | 'events_seed'
   | 'registration_create'
@@ -208,7 +212,6 @@ export interface ToastMessage {
   message: string;
 }
 
-export type GenderCategory = 'boys' | 'girls' | 'open';
 export type EventRound = 'prelims' | 'finals';
 
 export interface EventItem {

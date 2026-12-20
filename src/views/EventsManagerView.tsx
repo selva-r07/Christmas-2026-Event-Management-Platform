@@ -10,14 +10,41 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sparkles,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { EventLifecycleStatus, EventRecord, ScoringCriterion } from '../types/christmas';
+import type {
+  EventLifecycleStatus,
+  EventRecord,
+  GenderCategory,
+  ParticipationType,
+  ScoringCriterion,
+} from '../types/christmas';
 import { eventMatchesSearch, formatEventName } from '../utils/i18n';
 
-type FilterMode = 'all' | 'reg_open' | 'reg_blocked' | 'active' | 'individual' | 'team';
+type FilterMode = 'all' | 'reg_open' | 'reg_blocked' | 'active' | 'individual' | 'team' | 'boys' | 'girls';
+
+function getGenderBadge(cat?: GenderCategory) {
+  if (cat === 'boys') {
+    return {
+      text: 'Boys / Men Only',
+      cls: 'border-sky-500/35 bg-sky-950/70 text-sky-300',
+    };
+  }
+  if (cat === 'girls') {
+    return {
+      text: 'Girls / Women Only',
+      cls: 'border-pink-500/35 bg-pink-950/70 text-pink-300',
+    };
+  }
+  return {
+    text: 'All / Open',
+    cls: 'border-white/15 bg-white/5 text-silver/80',
+  };
+}
 
 function EventConfigCard({
   event,
@@ -37,6 +64,9 @@ function EventConfigCard({
   const [description, setDescription] = useState(event.description);
   const [descriptionTa, setDescriptionTa] = useState(event.descriptionTa || '');
   const [participationType, setParticipationType] = useState(event.participationType);
+  const [genderCategory, setGenderCategory] = useState<GenderCategory>(
+    event.genderCategory || 'open'
+  );
   const [maxTeamSize, setMaxTeamSize] = useState(event.maxTeamSize);
   const [capacityText, setCapacityText] = useState(
     event.capacity === null ? '' : String(event.capacity)
@@ -52,18 +82,30 @@ function EventConfigCard({
     setDescription(event.description);
     setDescriptionTa(event.descriptionTa || '');
     setParticipationType(event.participationType);
+    setGenderCategory(event.genderCategory || 'open');
     setMaxTeamSize(event.maxTeamSize);
     setCapacityText(event.capacity === null ? '' : String(event.capacity));
     setEligibilityNote(event.eligibilityNote);
     setEligibilityNoteTa(event.eligibilityNoteTa || '');
     setTieBreakRule(event.tieBreakRule);
     setCriteria(event.criteria);
-  }, [event.id, event.updatedAtIso]);
+  }, [event.id, event.updatedAtIso, event.genderCategory]);
+
+  const badge = getGenderBadge(event.genderCategory);
 
   const toggleEventRegistration = () => {
     onSave({
       ...event,
       registrationOpen: !event.registrationOpen,
+      updatedAtIso: new Date().toISOString(),
+    });
+  };
+
+  const changeGender = (nextGender: GenderCategory) => {
+    setGenderCategory(nextGender);
+    onSave({
+      ...event,
+      genderCategory: nextGender,
       updatedAtIso: new Date().toISOString(),
     });
   };
@@ -103,6 +145,7 @@ function EventConfigCard({
       descriptionTa: descriptionTa.trim() || undefined,
       isOfficialNameConfirmed: true,
       participationType,
+      genderCategory,
       maxTeamSize: participationType === 'team' ? Math.max(2, Number(maxTeamSize) || 2) : 1,
       capacity: parsedCap,
       eligibilityNote: eligibilityNote.trim(),
@@ -133,6 +176,9 @@ function EventConfigCard({
             <span className="rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase text-silver/80">
               {event.participationType}
             </span>
+            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${badge.cls}`}>
+              {badge.text}
+            </span>
             <span className="font-mono text-[11px] text-emerald-300">
               {regCount}
               {event.capacity !== null ? ` / ${event.capacity}` : ''} registered
@@ -149,6 +195,17 @@ function EventConfigCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={event.genderCategory || 'open'}
+            onChange={(e) => changeGender(e.target.value as GenderCategory)}
+            className="rounded-xl border border-sky-500/30 bg-surface-secondary px-2.5 py-2 text-xs font-semibold text-white"
+            title="Gender Restriction (blocks mismatched registrations)"
+          >
+            <option value="open">All / Open</option>
+            <option value="boys">Boys / Men Only</option>
+            <option value="girls">Girls / Women Only</option>
+          </select>
+
           <button
             type="button"
             onClick={toggleEventRegistration}
@@ -276,16 +333,28 @@ function EventConfigCard({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div>
               <label className="block text-[11px] text-silver/75">Mode</label>
               <select
                 value={participationType}
-                onChange={(e) => setParticipationType(e.target.value as 'individual' | 'team')}
+                onChange={(e) => setParticipationType(e.target.value as ParticipationType)}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white"
               >
                 <option value="individual">Individual</option>
                 <option value="team">Team</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-sky-300">Gender Rule</label>
+              <select
+                value={genderCategory}
+                onChange={(e) => setGenderCategory(e.target.value as GenderCategory)}
+                className="mt-1 w-full rounded-xl border border-sky-500/35 bg-surface-secondary px-2.5 py-2 text-xs text-white"
+              >
+                <option value="open">All / Open</option>
+                <option value="boys">Boys / Men Only</option>
+                <option value="girls">Girls / Women Only</option>
               </select>
             </div>
             <div>
@@ -468,20 +537,40 @@ export function EventsManagerView() {
     events,
     registrations,
     systemControls,
+    addEvent,
     updateEvent,
     syncEventsToCloud,
+    loadOfficialPosterEvents,
     toggleFunctionStop,
   } = usePlatform();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const [blockReason, setBlockReason] = useState('All event registrations are closed.');
   const [syncingAll, setSyncingAll] = useState(false);
+  const [loadingPoster, setLoadingPoster] = useState(false);
+
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newNameTa, setNewNameTa] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [newDescTa, setNewDescTa] = useState('');
+  const [newMode, setNewMode] = useState<ParticipationType>('individual');
+  const [newGender, setNewGender] = useState<GenderCategory>('open');
+  const [newMaxTeamSize, setNewMaxTeamSize] = useState(4);
+  const [newCapacity, setNewCapacity] = useState('');
+  const [newEligibility, setNewEligibility] = useState('');
+  const [newRegOpen, setNewRegOpen] = useState(true);
 
   const globalRegBlocked = systemControls.stoppedFunctions.registrations;
 
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.eventNumber - b.eventNumber),
     [events]
+  );
+
+  const nextEventNum = useMemo(
+    () => sortedEvents.reduce((max, e) => Math.max(max, e.eventNumber), 0) + 1,
+    [sortedEvents]
   );
 
   const regCounts = useMemo(() => {
@@ -500,11 +589,14 @@ export function EventsManagerView() {
 
   const filtered = useMemo(() => {
     return sortedEvents.filter((ev) => {
+      const gender = ev.genderCategory || 'open';
       if (filter === 'reg_open' && !ev.registrationOpen) return false;
       if (filter === 'reg_blocked' && ev.registrationOpen) return false;
       if (filter === 'active' && ev.status !== 'active') return false;
       if (filter === 'individual' && ev.participationType !== 'individual') return false;
       if (filter === 'team' && ev.participationType !== 'team') return false;
+      if (filter === 'boys' && gender !== 'boys') return false;
+      if (filter === 'girls' && gender !== 'girls') return false;
       return eventMatchesSearch(ev, search);
     });
   }, [sortedEvents, search, filter]);
@@ -516,6 +608,48 @@ export function EventsManagerView() {
     } finally {
       setSyncingAll(false);
     }
+  };
+
+  const handleLoadPoster = async () => {
+    setLoadingPoster(true);
+    try {
+      await loadOfficialPosterEvents();
+    } finally {
+      setLoadingPoster(false);
+    }
+  };
+
+  const handleCreateEvent = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedCap =
+      newCapacity.trim() === '' ? null : Math.max(1, Number(newCapacity) || 1);
+
+    const created = addEvent({
+      name: newName,
+      nameTa: newNameTa,
+      description: newDesc,
+      descriptionTa: newDescTa,
+      participationType: newMode,
+      genderCategory: newGender,
+      maxTeamSize: newMode === 'team' ? Math.max(2, Number(newMaxTeamSize) || 2) : 1,
+      capacity: parsedCap,
+      eligibilityNote: newEligibility,
+      registrationOpen: newRegOpen,
+    });
+
+    if (!created) return;
+
+    setNewName('');
+    setNewNameTa('');
+    setNewDesc('');
+    setNewDescTa('');
+    setNewMode('individual');
+    setNewGender('open');
+    setNewMaxTeamSize(4);
+    setNewCapacity('');
+    setNewEligibility('');
+    setNewRegOpen(true);
+    setShowAddForm(false);
   };
 
   return (
@@ -541,9 +675,8 @@ export function EventsManagerView() {
               </span>
             </div>
             <p className="mt-1 text-xs text-silver/80">
-              Use the global switch to close <strong>all 23 events</strong> at once. Use the{' '}
-              <strong>Reg: OPEN / BLOCKED</strong> button on each card below to lock one event
-              while it runs.
+              Close <strong>all events</strong> globally or lock registration and{' '}
+              <strong>gender rules</strong> (Boys Only / Girls Only / Open) on each event card.
             </p>
           </div>
 
@@ -580,6 +713,29 @@ export function EventsManagerView() {
 
             <button
               type="button"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 py-2.5 text-xs font-bold text-white shadow transition hover:brightness-110"
+            >
+              {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {showAddForm ? 'Cancel' : 'Add Event'}
+            </button>
+
+            <button
+              type="button"
+              disabled={loadingPoster}
+              onClick={() => void handleLoadPoster()}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/70 px-4 py-2.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-900/70 disabled:opacity-55"
+            >
+              {loadingPoster ? (
+                <RefreshCw className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {loadingPoster ? 'Loading...' : 'Load 23 Poster Events (EN + தமிழ்)'}
+            </button>
+
+            <button
+              type="button"
               disabled={syncingAll}
               onClick={() => void handleSyncAll()}
               className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/15 px-4 py-2.5 text-xs font-bold text-gold-soft transition hover:bg-gold/25 disabled:opacity-55"
@@ -589,17 +745,164 @@ export function EventsManagerView() {
               ) : (
                 <Database className="h-4 w-4" />
               )}
-              {syncingAll ? 'Syncing...' : 'Sync 23 Events to Firestore'}
+              {syncingAll ? 'Syncing...' : `Sync ${sortedEvents.length} Events to Firestore`}
             </button>
           </div>
         </div>
       </div>
 
+      {showAddForm && (
+        <form
+          onSubmit={handleCreateEvent}
+          className="festive-card festive-gold-border festive-fade-up space-y-4 rounded-3xl p-5"
+        >
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
+              <Plus className="h-4 w-4" /> Add New Event (#{String(nextEventNum).padStart(2, '0')})
+            </h3>
+            <span className="text-[11px] text-silver/65">
+              Saves live to Firestore events/
+            </span>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] text-silver/80">
+                Event Name (English) *
+              </label>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Musical Chair"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-gold-soft/90">
+                Event Name (Tamil - Optional)
+              </label>
+              <input
+                type="text"
+                value={newNameTa}
+                onChange={(e) => setNewNameTa(e.target.value)}
+                placeholder="எ.கா. இசை நாற்காலி"
+                className="mt-1 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2 text-sm text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] text-silver/80">
+                Description (English - Optional)
+              </label>
+              <input
+                type="text"
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="Short rules or category details"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-gold-soft/90">
+                Description (Tamil - Optional)
+              </label>
+              <input
+                type="text"
+                value={newDescTa}
+                onChange={(e) => setNewDescTa(e.target.value)}
+                placeholder="விதிமுறைகள் / பிரிவு"
+                className="mt-1 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div>
+              <label className="block text-[11px] text-silver/80">Mode</label>
+              <select
+                value={newMode}
+                onChange={(e) => setNewMode(e.target.value as ParticipationType)}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white"
+              >
+                <option value="individual">Individual (Solo)</option>
+                <option value="team">Team</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-sky-300">Gender Rule *</label>
+              <select
+                value={newGender}
+                onChange={(e) => setNewGender(e.target.value as GenderCategory)}
+                className="mt-1 w-full rounded-xl border border-sky-500/35 bg-surface-secondary px-2.5 py-2 text-xs text-white"
+              >
+                <option value="open">All / Open</option>
+                <option value="boys">Boys / Men Only</option>
+                <option value="girls">Girls / Women Only</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-silver/80">Max Team Size</label>
+              <input
+                type="number"
+                min={2}
+                disabled={newMode === 'individual'}
+                value={newMode === 'individual' ? 1 : newMaxTeamSize}
+                onChange={(e) => setNewMaxTeamSize(Number(e.target.value) || 2)}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white disabled:opacity-45"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-silver/80">Capacity (blank = ∞)</label>
+              <input
+                type="number"
+                min={1}
+                value={newCapacity}
+                onChange={(e) => setNewCapacity(e.target.value)}
+                placeholder="Unlimited"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-silver/80">Eligibility Note</label>
+              <input
+                type="text"
+                value={newEligibility}
+                onChange={(e) => setNewEligibility(e.target.value)}
+                placeholder="e.g. Classes 1-5"
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-silver">
+              <input
+                type="checkbox"
+                checked={newRegOpen}
+                onChange={(e) => setNewRegOpen(e.target.checked)}
+              />
+              Open registration immediately
+            </label>
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-6 py-2.5 text-xs font-bold text-white shadow hover:brightness-110"
+            >
+              <Save className="h-4 w-4" /> Create Event #{String(nextEventNum).padStart(2, '0')}
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-gold">
           <Calendar className="h-5 w-5" />
           <h2 className="font-display text-lg font-bold">
-            23 Events ({openRegCount} Reg Open · {sortedEvents.length - openRegCount} Reg Blocked)
+            {sortedEvents.length} Events ({openRegCount} Reg Open ·{' '}
+            {sortedEvents.length - openRegCount} Reg Blocked)
           </h2>
         </div>
 
@@ -619,6 +922,8 @@ export function EventsManagerView() {
               ['all', 'All'],
               ['reg_open', 'Reg Open'],
               ['reg_blocked', 'Reg Blocked'],
+              ['boys', 'Boys'],
+              ['girls', 'Girls'],
               ['active', 'Running'],
               ['individual', 'Solo'],
               ['team', 'Team'],
