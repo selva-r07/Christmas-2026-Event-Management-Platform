@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   INITIAL_SYSTEM_CONTROLS,
@@ -67,7 +67,7 @@ function loadInitialState(): PersistedState {
     registrations: [],
     judges: createInitialJudges(),
     results: {},
-    announcements: [], // No pre-loaded dummy announcements; Admin-created only
+    announcements: [],
     auditLogs: [],
     systemControls: INITIAL_SYSTEM_CONTROLS,
   };
@@ -171,7 +171,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Persist non-evaluation state to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -180,50 +179,93 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state]);
 
-  // Sync Judge list live from Firestore across all devices
+  // Live Firestore sync: Events, Judges, Registrations, Announcements, Results
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
-    const unsub = onSnapshot(doc(db, 'platform_config', 'judges'), (snap) => {
+
+    const unsubEvents = onSnapshot(doc(db, 'platform_config', 'events'), (snap) => {
+      const data = snap.data() as { list?: EventRecord[] } | undefined;
+      if (Array.isArray(data?.list) && data.list.length > 0) {
+        setState((prev) => ({ ...prev, events: data.list! }));
+      }
+    });
+
+    const unsubJudges = onSnapshot(doc(db, 'platform_config', 'judges'), (snap) => {
       const data = snap.data() as { list?: JudgeProfile[] } | undefined;
       if (Array.isArray(data?.list) && data.list.length > 0) {
         setState((prev) => ({ ...prev, judges: data.list! }));
       }
     });
-    return () => unsub();
-  }, []);
 
-  // Sync Registrations live from Firestore across all devices
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db) return;
-    const unsub = onSnapshot(doc(db, 'platform_config', 'registrations'), (snap) => {
+    const unsubRegs = onSnapshot(doc(db, 'platform_config', 'registrations'), (snap) => {
       const data = snap.data() as { list?: ParticipantRegistration[] } | undefined;
       if (Array.isArray(data?.list)) {
         setState((prev) => ({ ...prev, registrations: data.list! }));
       }
     });
-    return () => unsub();
-  }, []);
 
-  // Sync Admin Announcements live from Firestore across all devices
-  useEffect(() => {
-    if (!isFirebaseConfigured || !db) return;
-    const unsub = onSnapshot(doc(db, 'platform_config', 'announcements'), (snap) => {
+    const unsubAnnouncements = onSnapshot(doc(db, 'platform_config', 'announcements'), (snap) => {
       const data = snap.data() as { list?: Announcement[] } | undefined;
       if (Array.isArray(data?.list)) {
         setState((prev) => ({ ...prev, announcements: data.list! }));
       }
     });
-    return () => unsub();
+
+    const unsubResults = onSnapshot(doc(db, 'platform_config', 'results'), (snap) => {
+      const data = snap.data() as { map?: Record<string, EventResultRecord> } | undefined;
+      if (data?.map && typeof data.map === 'object') {
+        setState((prev) => ({ ...prev, results: data.map! }));
+      }
+    });
+
+    const unsubEvaluations = onSnapshot(collection(db, 'evaluations'), (snap) => {
+      const remoteEvals = snap.docs.map((d) => d.data() as JudgeEvaluation);
+      setEvaluations((prev) => {
+        const merged = new Map<string, JudgeEvaluation>();
+        for (const item of remoteEvals) {
+          merged.set(item.id, item);
+        }
+        // Preserve unsynced local IndexedDB drafts/pending scores on this device
+        for (const local of prev) {
+          if (
+            local.syncStatus === 'local-only' ||
+            local.syncStatus === 'sync-pending' ||
+            local.syncStatus === 'sync-failed'
+          ) {
+            merged.set(local.id, local);
+          } else if (!merged.has(local.id)) {
+            merged.set(local.id, local);
+          }
+        }
+        return Array.from(merged.values());
+      });
+    });
+
+    return () => {
+      unsubEvents();
+      unsubJudges();
+      unsubRegs();
+      unsubAnnouncements();
+      unsubResults();
+      unsubEvaluations();
+    };
   }, []);
 
   // Load offline evaluations from IndexedDB on boot
   useEffect(() => {
     void getAllLocalEvaluations().then((items) => {
-      setEvaluations(items);
+      setEvaluations((prev) => {
+        const merged = new Map(prev.map((e) => [e.id, e]));
+        for (const item of items) {
+          if (!merged.has(item.id) || item.syncStatus !== 'server-confirmed') {
+            merged.set(item.id, item);
+          }
+        }
+        return Array.from(merged.values());
+      });
     });
   }, []);
 
-  // Track browser online/offline connectivity
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -343,12 +385,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const updateEvent = useCallback(
     (updated: EventRecord) => {
       if (activeRole !== 'admin') return;
-      setState((prev) => ({
-        ...prev,
-        events: prev.events.map((e) =>
+      setState((prev) => {
+        const nextEvents = prev.events.map((e) =>
           e.id === updated.id ? { ...updated, updatedAtIso: new Date().toISOString() } : e
-        ),
-      }));
+        );
+        if (isFirebaseConfigured && db) {
+          void setDoc(doc(db, 'platform_config', 'events'), { list: nextEvents }, { merge: true });
+        }
+        return { ...prev, events: nextEvents };
+      });
       appendAudit('event_update', updated.id, `Updated ${updated.name}`);
       showToast(`Saved configuration for Event #${updated.eventNumber}`, 'success');
     },
@@ -407,10 +452,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             { merge: true }
           );
         }
-        return {
-          ...prev,
-          registrations: nextRegistrations,
-        };
+        return { ...prev, registrations: nextRegistrations };
       });
       appendAudit('registration_create', reg.referenceId, `Direct registration for ${event.id}`);
       showToast(`Registered! Your Attendance ID: ${reg.referenceId}`, 'success');
@@ -441,10 +483,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             { merge: true }
           );
         }
-        return {
-          ...prev,
-          registrations: nextRegistrations,
-        };
+        return { ...prev, registrations: nextRegistrations };
       });
       appendAudit(
         decision === 'approved' ? 'registration_approve' : 'registration_reject',
@@ -471,13 +510,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           void setDoc(doc(db, 'platform_config', 'judges'), { list: nextJudges }, { merge: true });
         }
 
-        return {
-          ...prev,
-          judges: nextJudges,
-        };
+        return { ...prev, judges: nextJudges };
       });
-      appendAudit('judge_assign', judge.id, `Assigned ${judge.assignedEventIds.length} events`);
-      showToast(`Updated ${judge.name}`, 'success');
+      appendAudit('judge_assign', judge.id, `Updated ${judge.name}`);
+      showToast(`Saved ${judge.name}`, 'success');
     },
     [activeRole, appendAudit, showToast]
   );
@@ -487,9 +523,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (activeRole !== 'admin' && !(activeRole === 'judge' && session?.judgeSlotId === judgeId)) {
         return;
       }
-      setState((prev) => ({
-        ...prev,
-        judges: prev.judges.map((j) =>
+      setState((prev) => {
+        const nextJudges = prev.judges.map((j) =>
           j.id === judgeId
             ? {
                 ...j,
@@ -497,15 +532,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
                 updatedAtIso: new Date().toISOString(),
               }
             : j
-        ),
-      }));
+        );
+        if (isFirebaseConfigured && db) {
+          void setDoc(doc(db, 'platform_config', 'judges'), { list: nextJudges }, { merge: true });
+        }
+        return { ...prev, judges: nextJudges };
+      });
       appendAudit('judge_attendance', `${judgeId}:${eventId}`, `Marked ${status}`);
       showToast(`Attendance marked: ${status}`, 'success');
     },
     [activeRole, appendAudit, session, showToast]
   );
 
-  // Sync a single evaluation directly to Firestore
   const pushEvaluationToServer = useCallback(
     async (evaluation: JudgeEvaluation): Promise<JudgeEvaluation> => {
       if (!effectiveOnline) {
@@ -623,7 +661,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  // Efficient parallel batch sync
   const syncPendingEvaluations = useCallback(async () => {
     if (!effectiveOnline) {
       showToast('Still offline. Pending scores are safe on your device.', 'warning');
@@ -653,7 +690,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [effectiveOnline, evaluations, pushEvaluationToServer, showToast, state.systemControls]);
 
-  // Auto-sync immediately when online + periodic 15s retry for failed/pending items
   useEffect(() => {
     if (!effectiveOnline) return;
     const hasPending = evaluations.some(
@@ -680,6 +716,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         syncStatus: 'local-only',
       };
       await saveEvaluationToIndexedDB(reopened);
+      if (isFirebaseConfigured && db) {
+        void setDoc(doc(db, 'evaluations', evaluationId), reopened, { merge: true });
+      }
       setEvaluations((prev) => prev.map((e) => (e.id === evaluationId ? reopened : e)));
       appendAudit('evaluation_reopen', evaluationId, reason);
       showToast('Evaluation reopened for judge correction.', 'info');
@@ -702,10 +741,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         isPublished: state.results[eventId]?.isPublished ?? false,
         publishedAtIso: state.results[eventId]?.publishedAtIso,
       };
-      setState((prev) => ({
-        ...prev,
-        results: { ...prev.results, [eventId]: record },
-      }));
+      setState((prev) => {
+        const nextResults = { ...prev.results, [eventId]: record };
+        if (isFirebaseConfigured && db) {
+          void setDoc(doc(db, 'platform_config', 'results'), { map: nextResults }, { merge: true });
+        }
+        return { ...prev, results: nextResults };
+      });
       appendAudit('result_approve', eventId, `Approved rankings (${rankings.length} entries)`);
       showToast(`Results approved for ${event.name}.`, 'success');
     },
@@ -724,24 +766,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         showToast('Approve the results before publishing.', 'warning');
         return;
       }
-      setState((prev) => ({
-        ...prev,
-        results: {
+      setState((prev) => {
+        const nextResults = {
           ...prev.results,
           [eventId]: {
             ...existing,
             isPublished: publish,
             publishedAtIso: publish ? new Date().toISOString() : undefined,
           },
-        },
-      }));
+        };
+        if (isFirebaseConfigured && db) {
+          void setDoc(doc(db, 'platform_config', 'results'), { map: nextResults }, { merge: true });
+        }
+        return { ...prev, results: nextResults };
+      });
       appendAudit('result_publish', eventId, publish ? 'Published to public & projector' : 'Unpublished');
       showToast(publish ? 'Results are now LIVE on Public & Projector views.' : 'Results unpublished.', 'success');
     },
     [activeRole, appendAudit, showToast, state.results, state.systemControls]
   );
 
-  // Admin-only announcements synced live to Firestore
   const addAnnouncement = useCallback(
     (title: string, message: string) => {
       if (activeRole !== 'admin') return;
@@ -762,10 +806,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             { merge: true }
           );
         }
-        return {
-          ...prev,
-          announcements: nextAnnouncements,
-        };
+        return { ...prev, announcements: nextAnnouncements };
       });
       appendAudit('announcement_create', item.id, title);
       showToast('Public announcement posted.', 'success');

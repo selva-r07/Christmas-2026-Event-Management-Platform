@@ -106,12 +106,12 @@ function ChristmasCosmicIntro() {
     resize();
     window.addEventListener('resize', resize);
 
-    // Background stars
-    const stars = Array.from({ length: 90 }, () => ({
+    const stars = Array.from({ length: 110 }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
-      r: Math.random() * 1.6 + 0.4,
+      r: Math.random() * 1.8 + 0.4,
       a: Math.random() * 0.7 + 0.2,
+      drift: (Math.random() - 0.5) * 0.15,
     }));
 
     const particles: Particle[] = [];
@@ -119,8 +119,9 @@ function ChristmasCosmicIntro() {
     const colors = ['#f3d98b', '#d4af37', '#10b981', '#34d399', '#ffffff', '#ef4444'];
 
     const startTime = performance.now();
-    const IMPACT_MS = 1050;
+    const IMPACT_MS = 1200;
     let hasTriggeredImpact = false;
+    let lastPulseMs = 0;
 
     const cx = () => width / 2;
     const cy = () => height / 2;
@@ -129,15 +130,13 @@ function ChristmasCosmicIntro() {
       const centerX = cx();
       const centerY = cy();
 
-      // Expanding neon shockwaves
       shockwaves.push(
         { radius: 8, maxRadius: Math.max(width, height) * 0.65, alpha: 0.95, color: '#f3d98b', lineWidth: 5 },
         { radius: 4, maxRadius: Math.max(width, height) * 0.5, alpha: 0.85, color: '#10b981', lineWidth: 3 },
         { radius: 2, maxRadius: Math.max(width, height) * 0.35, alpha: 0.7, color: '#ffffff', lineWidth: 2 }
       );
 
-      // 140 explosive cosmic sparks
-      for (let i = 0; i < 140; i++) {
+      for (let i = 0; i < 150; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = Math.random() * 11 + 2;
         particles.push({
@@ -148,7 +147,7 @@ function ChristmasCosmicIntro() {
           size: Math.random() * 3.5 + 1,
           color: colors[Math.floor(Math.random() * colors.length)],
           alpha: 1,
-          decay: Math.random() * 0.015 + 0.008,
+          decay: Math.random() * 0.01 + 0.004,
         });
       }
     };
@@ -157,7 +156,6 @@ function ChristmasCosmicIntro() {
       const elapsed = now - startTime;
       ctx.clearRect(0, 0, width, height);
 
-      // Deep space festive backdrop
       const bg = ctx.createRadialGradient(cx(), cy(), 10, cx(), cy(), Math.max(width, height) * 0.75);
       bg.addColorStop(0, '#072219');
       bg.addColorStop(0.55, '#030d09');
@@ -165,24 +163,28 @@ function ChristmasCosmicIntro() {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
 
-      // Draw twinkling stars
+      // Drifting twinkling stars
       for (const s of stars) {
+        s.y -= 0.12;
+        s.x += s.drift;
+        if (s.y < 0) s.y = height;
+        if (s.x < 0) s.x = width;
+        if (s.x > width) s.x = 0;
         ctx.fillStyle = `rgba(243, 217, 139, ${s.a * (0.65 + 0.35 * Math.sin(now * 0.004 + s.x))})`;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Phase 1: Glowing Comet streaking to center
+      // Phase 1: Glowing comet streaking to center
       if (elapsed < IMPACT_MS) {
         const t = elapsed / IMPACT_MS;
-        const ease = t * t; // Accelerate into impact
+        const ease = t * t;
         const startX = -80;
         const startY = -80;
         const cometX = startX + (cx() - startX) * ease;
         const cometY = startY + (cy() - startY) * ease;
 
-        // Comet trail sparks
         for (let i = 0; i < 4; i++) {
           particles.push({
             x: cometX + (Math.random() - 0.5) * 10,
@@ -192,29 +194,57 @@ function ChristmasCosmicIntro() {
             size: Math.random() * 3 + 1,
             color: i % 2 === 0 ? '#f3d98b' : '#10b981',
             alpha: 0.9,
-            decay: 0.035,
+            decay: 0.03,
           });
         }
 
-        // Comet glowing head
-        const headGlow = ctx.createRadialGradient(cometX, cometY, 2, cometX, cometY, 34);
+        const headGlow = ctx.createRadialGradient(cometX, cometY, 2, cometX, cometY, 36);
         headGlow.addColorStop(0, '#ffffff');
         headGlow.addColorStop(0.3, '#f3d98b');
         headGlow.addColorStop(0.7, 'rgba(16, 185, 129, 0.5)');
         headGlow.addColorStop(1, 'rgba(16, 185, 129, 0)');
         ctx.fillStyle = headGlow;
         ctx.beginPath();
-        ctx.arc(cometX, cometY, 34, 0, Math.PI * 2);
+        ctx.arc(cometX, cometY, 36, 0, Math.PI * 2);
         ctx.fill();
       } else if (!hasTriggeredImpact) {
         hasTriggeredImpact = true;
+        lastPulseMs = elapsed;
         spawnExplosion();
         setImpacted(true);
+      } else {
+        // Keep cosmic energy alive across the full 15s duration
+        if (Math.random() < 0.35) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = Math.random() * 1.4 + 0.3;
+          particles.push({
+            x: cx() + (Math.random() - 0.5) * 240,
+            y: cy() + (Math.random() - 0.5) * 120,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 0.4,
+            size: Math.random() * 2.2 + 0.8,
+            color: colors[Math.floor(Math.random() * 4)],
+            alpha: 0.85,
+            decay: 0.008,
+          });
+        }
+
+        // Gentle radiant shockwave pulse every 3.2 seconds
+        if (elapsed - lastPulseMs > 3200) {
+          lastPulseMs = elapsed;
+          shockwaves.push({
+            radius: 20,
+            maxRadius: Math.max(width, height) * 0.48,
+            alpha: 0.45,
+            color: Math.random() > 0.5 ? '#d4af37' : '#10b981',
+            lineWidth: 2,
+          });
+        }
       }
 
       // Impact flash
-      if (hasTriggeredImpact && elapsed < IMPACT_MS + 320) {
-        const flashAlpha = Math.max(0, 1 - (elapsed - IMPACT_MS) / 320) * 0.75;
+      if (hasTriggeredImpact && elapsed < IMPACT_MS + 350) {
+        const flashAlpha = Math.max(0, 1 - (elapsed - IMPACT_MS) / 350) * 0.75;
         ctx.fillStyle = `rgba(255, 248, 220, ${flashAlpha})`;
         ctx.fillRect(0, 0, width, height);
       }
@@ -222,8 +252,8 @@ function ChristmasCosmicIntro() {
       // Update & draw shockwaves
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const sw = shockwaves[i];
-        sw.radius += (sw.maxRadius - sw.radius) * 0.08 + 5;
-        sw.alpha *= 0.93;
+        sw.radius += (sw.maxRadius - sw.radius) * 0.05 + 3.5;
+        sw.alpha *= 0.955;
         if (sw.alpha < 0.01) {
           shockwaves.splice(i, 1);
           continue;
@@ -243,8 +273,8 @@ function ChristmasCosmicIntro() {
         const p = particles[i];
         p.x += p.vx;
         p.y += p.vy;
-        p.vx *= 0.97;
-        p.vy *= 0.97;
+        p.vx *= 0.985;
+        p.vy *= 0.985;
         p.alpha -= p.decay;
         if (p.alpha <= 0) {
           particles.splice(i, 1);
@@ -266,8 +296,8 @@ function ChristmasCosmicIntro() {
 
     animId = requestAnimationFrame(render);
 
-    const fadeTimer = setTimeout(() => setFading(true), 3600);
-    const hideTimer = setTimeout(() => setVisible(false), 4300);
+    const fadeTimer = setTimeout(() => setFading(true), 14200);
+    const hideTimer = setTimeout(() => setVisible(false), 15000);
 
     return () => {
       cancelAnimationFrame(animId);
@@ -287,7 +317,6 @@ function ChristmasCosmicIntro() {
     >
       <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
 
-      {/* Logo & Title Reveal (Appears right after impact) */}
       <div
         className={`relative z-10 flex flex-col items-center px-6 text-center transition-all duration-700 ${
           impacted ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
@@ -312,12 +341,19 @@ function ChristmasCosmicIntro() {
           </span>
           <span className="h-px w-10 bg-gradient-to-l from-transparent to-gold" />
         </div>
+
+        <div className="mt-8 h-0.5 w-52 overflow-hidden rounded-full bg-white/10">
+          <div
+            className="h-full bg-gradient-to-r from-emerald-400 via-gold to-emerald-400"
+            style={{ animation: 'festive-progress-fill 14.2s linear forwards' }}
+          />
+        </div>
       </div>
 
       <button
         type="button"
         onClick={() => setVisible(false)}
-        className="relative z-10 mt-12 rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-[11px] uppercase tracking-widest text-silver/75 backdrop-blur-sm transition hover:border-gold/50 hover:text-gold"
+        className="relative z-10 mt-10 rounded-full border border-white/15 bg-black/40 px-5 py-1.5 text-[11px] uppercase tracking-widest text-silver/80 backdrop-blur-sm transition hover:border-gold/50 hover:text-gold"
       >
         Skip Intro
       </button>
