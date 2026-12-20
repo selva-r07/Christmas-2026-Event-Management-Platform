@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Award,
   Calendar,
@@ -9,21 +9,28 @@ import {
   LogIn,
   Megaphone,
   MonitorPlay,
+  Play,
+  Search,
   Shield,
   Sparkles,
+  UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
 
+type EventFilter = 'all' | 'open' | 'individual' | 'team';
+
 export function PublicLandingView() {
   const {
     events,
+    registrations,
     announcements,
     results,
-    judges,
     systemControls,
     loginWithRole,
+    loginJudgeWithCredentials,
     loginWithGoogle,
     setProjectorMode,
   } = usePlatform();
@@ -32,22 +39,80 @@ export function PublicLandingView() {
   const [selectedRole, setSelectedRole] = useState<Exclude<UserRole, 'public'>>('participant');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [judgeUserId, setJudgeUserId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [invitationAvailable, setInvitationAvailable] = useState(true);
+  const [eventSearch, setEventSearch] = useState('');
+  const [eventFilter, setEventFilter] = useState<EventFilter>('all');
 
-  const publishedResults = Object.values(results).filter((r) => r.isPublished);
-  const publicAnnouncements = announcements.filter((a) => a.isPublic);
+  const publishedResults = useMemo(
+    () => Object.values(results).filter((r) => r.isPublished),
+    [results]
+  );
+  const publicAnnouncements = useMemo(
+    () => announcements.filter((a) => a.isPublic),
+    [announcements]
+  );
+  const openEventsCount = useMemo(
+    () => events.filter((e) => e.registrationOpen).length,
+    [events]
+  );
+  const totalParticipants = useMemo(
+    () => registrations.filter((r) => r.status !== 'rejected').length,
+    [registrations]
+  );
+
+  const filteredEvents = useMemo(() => {
+    const q = eventSearch.trim().toLowerCase();
+    return events.filter((evt) => {
+      if (eventFilter === 'open' && !evt.registrationOpen) return false;
+      if (eventFilter === 'individual' && evt.participationType !== 'individual') return false;
+      if (eventFilter === 'team' && evt.participationType !== 'team') return false;
+      if (!q) return true;
+      return (
+        evt.name.toLowerCase().includes(q) ||
+        evt.description.toLowerCase().includes(q) ||
+        String(evt.eventNumber).includes(q)
+      );
+    });
+  }, [events, eventFilter, eventSearch]);
+
+  const handleSpotlightMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  };
+
+  const openAuth = (role: Exclude<UserRole, 'public'> = 'participant') => {
+    setSelectedRole(role);
+    setAuthError('');
+    setPassword('');
+    setAuthModalOpen(true);
+  };
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
 
+    if (selectedRole === 'judge') {
+      if (!judgeUserId.trim() || !password.trim()) {
+        setAuthError('Please enter both your Admin-issued User ID and Password.');
+        return;
+      }
+      const ok = loginJudgeWithCredentials(judgeUserId, password);
+      if (ok) {
+        setPassword('');
+        setAuthModalOpen(false);
+      } else {
+        setAuthError('Invalid User ID, Password, or suspended account.');
+      }
+      return;
+    }
+
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
-    const cleanPassword = password.trim();
-
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setAuthError('Please enter a valid email address.');
       return;
@@ -63,64 +128,54 @@ export function PublicLandingView() {
       return;
     }
 
-    if (selectedRole === 'judge') {
-      const matchedJudge = judges.find((j) => j.email.toLowerCase() === cleanEmail);
-      if (!matchedJudge) {
-        setAuthError('This email is not registered as an assigned Judge.');
-        return;
-      }
-      if (!matchedJudge.password) {
-        setAuthError('No password set for this Judge yet. Ask Admin to set one in Judge Management.');
-        return;
-      }
-      if (cleanPassword !== matchedJudge.password.trim()) {
-        setAuthError('Incorrect Judge password. Please check with the Admin.');
-        return;
-      }
-      loginWithRole('judge', cleanEmail, matchedJudge.name, matchedJudge.id);
-      setPassword('');
-      setAuthModalOpen(false);
-      return;
-    }
-
     loginWithRole('admin', cleanEmail, cleanName || 'Programme Admin');
     setAuthModalOpen(false);
+  };
+
+  const statusTone = (status: string) => {
+    if (status === 'active') return 'bg-emerald-400';
+    if (status === 'paused') return 'bg-amber-400';
+    if (status === 'stopped') return 'bg-rose-400';
+    return 'bg-silver/45';
   };
 
   return (
     <div className="relative z-10 min-h-screen">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-gold/20 bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/40 bg-emerald-950/80 text-gold">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-gold/45 bg-gradient-to-br from-emerald-900/90 to-[#051410] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)]">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-display text-base font-bold tracking-wider text-gold sm:text-lg">
+              <h1 className="festive-shimmer-text font-display text-base font-bold tracking-[0.14em] sm:text-lg">
                 CHRISTMAS 2026
               </h1>
-              <p className="text-[11px] uppercase tracking-widest text-silver/75">
-                Event Management &amp; Judging Platform
+              <p className="text-[10px] uppercase tracking-[0.22em] text-silver/70 sm:text-[11px]">
+                Event Management &amp; Judging Portal
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
-              onClick={() => setProjectorMode(true)}
-              className="flex items-center gap-2 rounded-lg border border-gold/35 bg-surface-secondary px-3 py-2 text-xs font-medium text-gold-soft hover:bg-surface-elevated"
+              onClick={() => window.dispatchEvent(new Event('xmas26:replay-intro'))}
+              title="Replay Cinematic Intro"
+              className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-surface-secondary/75 px-3 py-2 text-xs font-medium text-silver transition hover:border-gold/40 hover:text-gold-soft md:flex"
             >
-              <MonitorPlay className="h-4 w-4" />
-              <span className="hidden sm:inline">Projector Display</span>
+              <Play className="h-3.5 w-3.5" /> Intro
             </button>
             <button
-              onClick={() => {
-                setAuthError('');
-                setPassword('');
-                setAuthModalOpen(true);
-              }}
-              className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-lg hover:bg-emerald-500"
+              onClick={() => setProjectorMode(true)}
+              className="flex items-center gap-1.5 rounded-xl border border-gold/35 bg-surface-secondary/80 px-3 py-2 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated"
+            >
+              <MonitorPlay className="h-4 w-4" />
+              <span className="hidden sm:inline">Projector</span>
+            </button>
+            <button
+              onClick={() => openAuth('participant')}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition hover:brightness-110"
             >
               <LogIn className="h-4 w-4" />
               Sign In
@@ -130,46 +185,82 @@ export function PublicLandingView() {
       </header>
 
       {systemControls.fullPlatformPause && (
-        <div className="border-b border-amber-500/40 bg-amber-950/80 px-4 py-2.5 text-center text-xs font-medium text-amber-200">
-          Platform Notice: Operations are temporarily paused by Admin ({systemControls.pauseReason || 'Maintenance'}). Public viewing remains available.
+        <div className="border-b border-amber-500/40 bg-amber-950/85 px-4 py-2.5 text-center text-xs font-medium text-amber-200">
+          Platform Notice: Operations are temporarily paused by Admin ({systemControls.pauseReason || 'Maintenance'}).
         </div>
       )}
 
-      {/* Hero Section */}
-      <section className="mx-auto max-w-7xl px-4 pb-10 pt-12 sm:px-6">
-        <div className="festive-card festive-gold-border rounded-3xl p-8 text-center sm:p-12">
-          <span className="inline-flex items-center gap-2 rounded-full border border-gold/30 bg-emerald-950/70 px-3.5 py-1 text-xs font-medium uppercase tracking-widest text-gold-soft">
-            <Sparkles className="h-3.5 w-3.5" /> Official 23-Event Programme
+      {/* Hero Bento Section */}
+      <section className="mx-auto max-w-7xl px-4 pb-10 pt-10 sm:px-6 sm:pt-14">
+        <div
+          onMouseMove={handleSpotlightMove}
+          className="festive-card spotlight-card festive-gold-border rounded-3xl px-6 py-12 text-center sm:px-12 sm:py-16"
+        >
+          <span className="inline-flex items-center gap-2 rounded-full border border-gold/35 bg-emerald-950/80 px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-gold-soft">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            Official 23-Event Programme
           </span>
-          <h2 className="festive-shimmer-text mt-4 font-display text-3xl font-bold tracking-wide sm:text-5xl">
-            Christmas 2026 Celebrations
+
+          <h2 className="festive-shimmer-text mt-5 font-display text-4xl font-bold tracking-[0.06em] sm:text-6xl">
+            Christmas 2026
           </h2>
-          <p className="mx-auto mt-3 max-w-2xl text-sm text-silver/80 sm:text-base">
-            Register individually or as a team, receive your instant Attendance ID, and view official results live.
+
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-silver/85 sm:text-base">
+            Direct instant registration with zero waiting, live Judge attendance &amp; scoring synced across devices, and verified official winners on screen.
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => {
-                setSelectedRole('participant');
-                setAuthError('');
-                setPassword('');
-                setAuthModalOpen(true);
-              }}
-              className="rounded-xl bg-gold px-6 py-3 text-sm font-bold text-background shadow-lg hover:bg-gold-soft"
+              onClick={() => openAuth('participant')}
+              className="rounded-2xl bg-gradient-to-r from-gold to-gold-soft px-7 py-3.5 text-sm font-bold text-[#05110d] shadow-[0_12px_30px_-8px_rgba(226,190,90,0.5)] transition hover:scale-[1.02]"
             >
-              Participant Sign In &amp; Register
+              Register Instantly
+            </button>
+            <button
+              onClick={() => openAuth('judge')}
+              className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-950/60 px-6 py-3.5 text-sm font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-900/60"
+            >
+              <UserCheck className="h-4 w-4" /> Judge Login
             </button>
             <button
               onClick={() => setProjectorMode(true)}
-              className="rounded-xl border border-silver/30 bg-surface-secondary/80 px-6 py-3 text-sm font-semibold text-silver hover:border-gold/50"
+              className="rounded-2xl border border-white/15 bg-surface-secondary/75 px-6 py-3.5 text-sm font-semibold text-silver transition hover:border-gold/45 hover:text-white"
             >
-              Open Live Projector Screen
+              Live Projector
             </button>
+          </div>
+
+          {/* Live Bento Stats Strip */}
+          <div className="mt-10 grid grid-cols-2 gap-3 border-t border-white/10 pt-8 sm:grid-cols-4">
+            <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
+              <div className="tabular-nums font-display text-2xl font-bold text-gold sm:text-3xl">
+                {events.length}
+              </div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Events</div>
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
+              <div className="tabular-nums font-display text-2xl font-bold text-emerald-400 sm:text-3xl">
+                {openEventsCount}
+              </div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Open Now</div>
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
+              <div className="tabular-nums font-display text-2xl font-bold text-white sm:text-3xl">
+                {totalParticipants}
+              </div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Registered</div>
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
+              <div className="tabular-nums font-display text-2xl font-bold text-gold-soft sm:text-3xl">
+                {publishedResults.length}
+              </div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Results Live</div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Official Invitation — Auto-hides if public/invitation.jpg is not uploaded yet */}
+      {/* Auto Show/Hide Official Invitation */}
       {invitationAvailable && (
         <section className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
@@ -187,7 +278,7 @@ export function PublicLandingView() {
         </section>
       )}
 
-      {/* Admin Public Announcements (Only shown when Admin posts one) */}
+      {/* Admin-only Announcements */}
       {publicAnnouncements.length > 0 && (
         <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
@@ -196,48 +287,61 @@ export function PublicLandingView() {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {publicAnnouncements.map((ann) => (
-              <div key={ann.id} className="festive-card rounded-2xl p-5">
+              <div key={ann.id} onMouseMove={handleSpotlightMove} className="festive-card spotlight-card rounded-2xl p-5">
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="font-semibold text-white">{ann.title}</h4>
                   <span className="font-mono text-[11px] text-text-secondary">
                     {new Date(ann.createdAtIso).toLocaleDateString()}
                   </span>
                 </div>
-                <p className="mt-2 text-sm text-silver/85">{ann.message}</p>
+                <p className="mt-2 text-sm leading-relaxed text-silver/85">{ann.message}</p>
               </div>
             ))}
           </div>
         </section>
       )}
 
-      {/* Approved Public Results */}
-      <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
+      {/* Published Official Results */}
+      <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
         <div className="mb-4 flex items-center gap-2 text-gold">
           <Award className="h-5 w-5" />
           <h3 className="font-display text-xl font-semibold">Published Official Results</h3>
         </div>
         {publishedResults.length === 0 ? (
-          <div className="festive-card rounded-2xl p-6 text-center text-sm text-text-secondary">
-            No results have been officially published yet.
+          <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
+            Official winners will appear here as soon as the Admin publishes each event.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {publishedResults.map((res) => {
               const evt = events.find((e) => e.id === res.eventId);
               return (
-                <div key={res.eventId} className="festive-card festive-gold-border rounded-2xl p-5">
-                  <div className="font-mono text-xs text-gold">EVENT #{evt?.eventNumber}</div>
+                <div
+                  key={res.eventId}
+                  onMouseMove={handleSpotlightMove}
+                  className="festive-card spotlight-card festive-gold-border rounded-2xl p-5"
+                >
+                  <div className="font-mono text-xs font-semibold text-gold">
+                    EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')}
+                  </div>
                   <h4 className="mt-1 font-display text-lg font-bold text-white">{evt?.name}</h4>
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-4 space-y-2">
                     {res.rankings.slice(0, 3).map((r) => (
                       <div
                         key={r.registrationId}
-                        className="flex items-center justify-between rounded-lg bg-surface-secondary/70 px-3 py-2 text-sm"
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm ${
+                          r.rank === 1
+                            ? 'border-gold/40 bg-gold/12'
+                            : r.rank === 2
+                            ? 'border-white/15 bg-white/5'
+                            : 'border-amber-700/35 bg-amber-950/25'
+                        }`}
                       >
-                        <span className="font-medium text-white">
-                          #{r.rank} {r.displayName}
+                        <span className="font-semibold text-white">
+                          <span className="mr-2 font-mono text-xs text-gold">#{r.rank}</span>
+                          {r.displayName}
                         </span>
-                        <span className="font-mono text-xs text-emerald-400">
+                        <span className="tabular-nums font-mono text-xs font-semibold text-emerald-300">
                           {r.averageScore} / {r.maxPossibleScore}
                         </span>
                       </div>
@@ -250,58 +354,109 @@ export function PublicLandingView() {
         )}
       </section>
 
-      {/* 23 Official Events Directory */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
-        <div className="mb-4 flex items-center justify-between">
+      {/* Searchable 23-Event Directory */}
+      <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-gold">
             <Calendar className="h-5 w-5" />
             <h3 className="font-display text-xl font-semibold">23 Official Events Programme</h3>
           </div>
-          <span className="font-mono text-xs text-silver/70">Total: {events.length} Events</span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-silver/50" />
+              <input
+                type="text"
+                value={eventSearch}
+                onChange={(e) => setEventSearch(e.target.value)}
+                placeholder="Search event..."
+                className="w-44 rounded-xl border border-white/12 bg-surface-secondary/80 py-2 pl-8 pr-3 text-xs text-white placeholder:text-silver/45 sm:w-52"
+              />
+            </div>
+
+            {(['all', 'open', 'individual', 'team'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setEventFilter(f)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                  eventFilter === f
+                    ? 'bg-gold text-[#04100c]'
+                    : 'border border-white/10 bg-surface-secondary/70 text-silver/75 hover:text-white'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
         </div>
+
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((evt) => (
-            <div key={evt.id} className="festive-card flex flex-col justify-between rounded-2xl p-5">
+          {filteredEvents.map((evt) => (
+            <div
+              key={evt.id}
+              onMouseMove={handleSpotlightMove}
+              className="festive-card spotlight-card flex flex-col justify-between rounded-2xl p-5 hover:-translate-y-0.5"
+            >
               <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-semibold text-gold">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold tracking-wider text-gold">
                     EVENT {String(evt.eventNumber).padStart(2, '0')}
                   </span>
-                  <span className="rounded-full border border-emerald-500/30 bg-emerald-950/70 px-2.5 py-0.5 text-[11px] uppercase text-emerald-300">
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
                     {evt.participationType}
+                    {evt.participationType === 'team' ? ` · Max ${evt.maxTeamSize}` : ''}
                   </span>
                 </div>
-                <h4 className="mt-2 font-semibold text-white">{evt.name}</h4>
+                <h4 className="mt-2.5 text-base font-semibold text-white">{evt.name}</h4>
                 <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">{evt.description}</p>
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs">
-                <span className="text-silver/80">
-                  Status: <strong className="uppercase text-gold-soft">{evt.status.replace('_', ' ')}</strong>
+              <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-silver/80">
+                  <span className={`h-2 w-2 rounded-full ${statusTone(evt.status)}`} />
+                  <span className="uppercase">{evt.status.replace('_', ' ')}</span>
                 </span>
-                <span className={evt.registrationOpen ? 'text-emerald-400' : 'text-amber-400'}>
-                  {evt.registrationOpen ? 'Registration Open' : 'Closed'}
-                </span>
+                {evt.registrationOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => openAuth('participant')}
+                    className="font-semibold text-emerald-300 transition hover:text-emerald-200"
+                  >
+                    Register →
+                  </button>
+                ) : (
+                  <span className="text-amber-400/90">Closed</span>
+                )}
               </div>
             </div>
           ))}
         </div>
+        {filteredEvents.length === 0 && (
+          <div className="festive-card mt-4 rounded-2xl p-8 text-center text-sm text-text-secondary">
+            No events matched your search filter.
+          </div>
+        )}
       </section>
 
       {/* Role Sign-In Modal */}
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="festive-card festive-gold-border w-full max-w-md rounded-2xl p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="festive-card festive-gold-border festive-fade-up w-full max-w-md rounded-3xl p-6">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold text-gold">Sign In to Christmas 2026</h3>
+              <div>
+                <h3 className="font-display text-lg font-bold text-gold">Sign In</h3>
+                <p className="text-[11px] text-silver/65">Select your workspace role below</p>
+              </div>
               <button
                 onClick={() => setAuthModalOpen(false)}
-                className="text-xs text-text-secondary hover:text-white"
+                className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-silver hover:text-white"
+                aria-label="Close modal"
               >
-                Close
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="mt-5 grid grid-cols-3 gap-2">
               {(['participant', 'judge', 'admin'] as const).map((r) => (
                 <button
                   key={r}
@@ -311,97 +466,116 @@ export function PublicLandingView() {
                     setAuthError('');
                     setPassword('');
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold uppercase ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[11px] font-bold uppercase tracking-wider transition ${
                     selectedRole === r
-                      ? 'border-gold bg-gold/20 text-gold-soft'
-                      : 'border-white/10 bg-surface-secondary text-silver/75'
+                      ? 'border-gold bg-gold/20 text-gold-soft shadow'
+                      : 'border-white/10 bg-surface-secondary/70 text-silver/70 hover:text-white'
                   }`}
                 >
                   {r === 'admin' && <Shield className="h-3.5 w-3.5" />}
+                  {r === 'judge' && <UserCheck className="h-3.5 w-3.5" />}
                   {r === 'participant' && <Users className="h-3.5 w-3.5" />}
                   {r}
                 </button>
               ))}
             </div>
 
-            <form onSubmit={handleLogin} className="mt-4 space-y-3">
-              {selectedRole === 'participant' && (
-                <div>
-                  <label className="block text-xs text-silver/80">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter your full name"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      setAuthError('');
-                    }}
-                    className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs text-silver/80">
-                  {selectedRole === 'judge'
-                    ? 'Registered Judge Email'
-                    : selectedRole === 'admin'
-                    ? 'Authorized Admin Email'
-                    : 'Email Address'}
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="Enter your email address"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    setAuthError('');
-                  }}
-                  className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2.5 text-sm text-white"
-                />
-              </div>
-
-              {selectedRole === 'judge' && (
-                <div>
-                  <label className="block text-xs text-silver/80">Admin-Assigned Password</label>
-                  <div className="relative mt-1">
-                    <KeyRound className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gold/70" />
+            <form onSubmit={handleLogin} className="mt-5 space-y-3.5">
+              {selectedRole === 'judge' ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-silver/85">Judge User ID</label>
                     <input
-                      type={showPassword ? 'text' : 'password'}
+                      type="text"
                       required
-                      placeholder="Enter your judge password"
-                      value={password}
+                      autoComplete="username"
+                      placeholder="e.g. J1 or XMAS-J01"
+                      value={judgeUserId}
                       onChange={(e) => {
-                        setPassword(e.target.value);
+                        setJudgeUserId(e.target.value);
                         setAuthError('');
                       }}
-                      className="w-full rounded-xl border border-white/15 bg-surface-secondary py-2.5 pl-9 pr-10 text-sm text-white"
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-surface-secondary px-3.5 py-2.5 font-mono text-sm uppercase text-white placeholder:normal-case placeholder:text-silver/40"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-3 text-silver/70 hover:text-white"
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
                   </div>
-                </div>
+                  <div>
+                    <label className="block text-xs font-medium text-silver/85">Password</label>
+                    <div className="relative mt-1.5">
+                      <KeyRound className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-gold/70" />
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        placeholder="Enter Admin-assigned password"
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          setAuthError('');
+                        }}
+                        className="w-full rounded-xl border border-white/15 bg-surface-secondary py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-silver/40"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-3 text-silver/70 hover:text-white"
+                        aria-label="Toggle password visibility"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-emerald-300/85">
+                    Works on any phone or laptop. If your battery dies mid-event, sign in on another phone with the same User ID &amp; Password to resume right where you left off.
+                  </p>
+                </>
+              ) : (
+                <>
+                  {selectedRole === 'participant' && (
+                    <div>
+                      <label className="block text-xs font-medium text-silver/85">Full Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Enter your full name"
+                        value={name}
+                        onChange={(e) => {
+                          setName(e.target.value);
+                          setAuthError('');
+                        }}
+                        className="mt-1.5 w-full rounded-xl border border-white/15 bg-surface-secondary px-3.5 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-medium text-silver/85">
+                      {selectedRole === 'admin' ? 'Authorized Admin Email' : 'Email Address'}
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="Enter your email address"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setAuthError('');
+                      }}
+                      className="mt-1.5 w-full rounded-xl border border-white/15 bg-surface-secondary px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </>
               )}
 
               {authError && (
-                <div className="rounded-xl border border-red-500/40 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/45 px-3.5 py-2.5 text-xs text-rose-200">
                   {authError}
                 </div>
               )}
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+                className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-semibold text-white shadow-lg transition hover:brightness-110"
               >
-                Sign In as {selectedRole.toUpperCase()}
+                Continue as {selectedRole.toUpperCase()}
               </button>
             </form>
 
@@ -410,9 +584,9 @@ export function PublicLandingView() {
                 <button
                   type="button"
                   onClick={() => void loginWithGoogle()}
-                  className="w-full rounded-xl border border-gold/30 bg-surface-secondary py-2.5 text-xs font-medium text-gold-soft hover:bg-surface-elevated"
+                  className="w-full rounded-xl border border-gold/30 bg-surface-secondary/80 py-2.5 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated"
                 >
-                  Sign In with Firebase Google Auth
+                  Sign In with Google
                 </button>
               </div>
             )}

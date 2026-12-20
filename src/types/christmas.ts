@@ -1,6 +1,6 @@
 export type UserRole = 'public' | 'participant' | 'judge' | 'admin';
 
-export type JudgeSlotId = 'j1' | 'j2' | 'j3';
+export type JudgeSlotId = string;
 export const JUDGE_SLOT_IDS: readonly JudgeSlotId[] = ['j1', 'j2', 'j3'] as const;
 
 export type ParticipationType = 'individual' | 'team';
@@ -22,13 +22,13 @@ export interface ScoringCriterion {
   id: string;
   label: string;
   maxMarks: number;
-  weight: number; // default 1.0 (unweighted unless organizers confirm weights)
+  weight: number;
   description?: string;
 }
 
 export interface EventRecord {
-  id: string; // e.g., 'evt_01' .. 'evt_23'
-  eventNumber: number; // 1..23
+  id: string;
+  eventNumber: number;
   name: string;
   description: string;
   isOfficialNameConfirmed: boolean;
@@ -51,7 +51,7 @@ export interface TeamMember {
 
 export interface ParticipantRegistration {
   id: string;
-  referenceId: string; // Unique registration receipt ID e.g., XMAS26-E01-4821
+  referenceId: string;
   eventId: string;
   participantUid: string;
   participantName: string;
@@ -61,6 +61,9 @@ export interface ParticipantRegistration {
   teamName?: string;
   teamMembers?: TeamMember[];
   status: RegistrationStatus;
+  attendanceStatus?: AttendanceStatus;
+  attendanceMarkedBy?: string;
+  attendanceMarkedAtIso?: string;
   reviewedBy?: string;
   reviewedAtIso?: string;
   reviewNote?: string;
@@ -69,9 +72,11 @@ export interface ParticipantRegistration {
 
 export interface JudgeProfile {
   id: JudgeSlotId;
+  userId?: string; // Admin-created login User ID (e.g., J1, XMAS-J01)
   name: string;
   email: string;
-  password?: string; // Admin-assigned password for Judge login
+  password?: string; // Admin-assigned password
+  sessionVersion?: number; // Increment to force sign-out on lost/old devices
   assignedEventIds: string[];
   attendanceByEvent: Record<string, AttendanceStatus>;
   active: boolean;
@@ -79,8 +84,8 @@ export interface JudgeProfile {
 }
 
 export interface JudgeEvaluation {
-  id: string; // `${eventId}_${registrationId}_${judgeId}`
-  idempotencyKey: string; // stable UUID for duplicate-submission protection
+  id: string;
+  idempotencyKey: string;
   eventId: string;
   registrationId: string;
   judgeId: JudgeSlotId;
@@ -103,7 +108,7 @@ export interface RankedEntry {
   rank: number;
   registrationId: string;
   referenceId: string;
-  displayName: string; // Participant or Team name (never private phone/email)
+  displayName: string;
   averageScore: number;
   maxPossibleScore: number;
   judgeCount: number;
@@ -136,7 +141,11 @@ export type AuditAction =
   | 'registration_create'
   | 'registration_approve'
   | 'registration_reject'
+  | 'participant_attendance'
+  | 'judge_create'
   | 'judge_assign'
+  | 'judge_status_change'
+  | 'judge_session_revoke'
   | 'judge_attendance'
   | 'evaluation_local_save'
   | 'evaluation_submit'
@@ -214,7 +223,7 @@ export interface Registration {
 }
 
 export interface JudgeScore {
-  id: string; // Format: `${eventId}_${round}_${registrationId}_${judgeId}`
+  id: string;
   eventId: string;
   registrationId: string;
   judgeId: string;

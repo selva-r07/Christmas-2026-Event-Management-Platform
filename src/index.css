@@ -3,27 +3,27 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-background: #040d0a;
-  --color-on-background: #f2f5f3;
-  --color-surface: #0a1914;
-  --color-on-surface: #f2f5f3;
-  --color-surface-secondary: #10241d;
-  --color-surface-elevated: #163027;
-  --color-text-secondary: #9fb0a8;
-  --color-outline: rgba(212, 175, 55, 0.22);
+  --color-background: #030908;
+  --color-on-background: #f4f7f5;
+  --color-surface: #071411;
+  --color-on-surface: #f4f7f5;
+  --color-surface-secondary: #0c1f1a;
+  --color-surface-elevated: #122b24;
+  --color-text-secondary: #98aea5;
+  --color-outline: rgba(226, 190, 90, 0.22);
 
   --color-emerald-glow: #10b981;
   --color-emerald-deep: #064e3b;
-  --color-gold: #d4af37;
-  --color-gold-soft: #f3d98b;
-  --color-silver: #cfd6da;
+  --color-gold: #e2be5a;
+  --color-gold-soft: #f7e3a1;
+  --color-silver: #d4dce0;
 
   --color-primary: #10b981;
   --color-primary-fill: #059669;
   --color-on-primary: #03120d;
   --color-success: #22c55e;
   --color-warning: #f59e0b;
-  --color-danger: #ef4444;
+  --color-danger: #f43f5e;
 
   --font-display: "Cinzel", Georgia, serif;
   --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -34,49 +34,146 @@
   html {
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
   }
 
   body {
-    background:
-      radial-gradient(circle at 18% 0%, rgba(16, 185, 129, 0.16) 0%, transparent 45%),
-      radial-gradient(circle at 85% 10%, rgba(212, 175, 55, 0.1) 0%, transparent 40%),
-      radial-gradient(circle at 20% 0%, #0b261d 0%, #040d0a 52%, #020806 100%);
+    background-color: #030908;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 12% -10%, rgba(16, 185, 129, 0.22) 0%, transparent 60%),
+      radial-gradient(ellipse 65% 45% at 92% 0%, rgba(226, 190, 90, 0.16) 0%, transparent 55%),
+      radial-gradient(ellipse 50% 45% at 50% 105%, rgba(244, 63, 94, 0.08) 0%, transparent 60%),
+      linear-gradient(180deg, #04110e 0%, #030908 55%, #020605 100%);
+    background-attachment: fixed;
     color: var(--color-on-background);
     font-family: var(--font-body);
     min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Subtle editorial grain overlay */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.032;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.85) 0.5px, transparent 0.5px);
+    background-size: 3px 3px;
+  }
+
+  button,
+  select,
+  input,
+  textarea {
+    outline-color: rgba(226, 190, 90, 0.55);
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #040d0b;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(226, 190, 90, 0.28);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(226, 190, 90, 0.5);
   }
 }
 
+/* Luxury glass cards + interactive hover elevation */
 .festive-card {
-  background: linear-gradient(155deg, rgba(16, 36, 29, 0.88), rgba(7, 20, 15, 0.94));
-  border: 1px solid rgba(212, 175, 55, 0.2);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(12px);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  position: relative;
+  background: linear-gradient(155deg, rgba(12, 31, 26, 0.78), rgba(5, 16, 13, 0.9));
+  border: 1px solid rgba(226, 190, 90, 0.16);
+  box-shadow:
+    0 18px 42px -12px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease, box-shadow 0.28s ease;
 }
 
 .festive-card:hover {
-  border-color: rgba(212, 175, 55, 0.36);
+  border-color: rgba(226, 190, 90, 0.34);
+  box-shadow:
+    0 22px 48px -12px rgba(0, 0, 0, 0.68),
+    0 0 28px -8px rgba(16, 185, 129, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(226, 190, 90, 0.12),
+    transparent 65%
+  );
+}
+
+.spotlight-card:hover::after {
+  opacity: 1;
 }
 
 .festive-gold-border {
-  border: 1px solid rgba(212, 175, 55, 0.45);
-  box-shadow: 0 0 28px rgba(212, 175, 55, 0.14);
+  border: 1px solid rgba(226, 190, 90, 0.44);
+  box-shadow:
+    0 20px 50px -16px rgba(0, 0, 0, 0.72),
+    0 0 36px -6px rgba(226, 190, 90, 0.18),
+    inset 0 1px 0 rgba(247, 227, 161, 0.18);
 }
 
 .festive-emerald-glow {
-  box-shadow: 0 0 28px rgba(16, 185, 129, 0.18);
+  box-shadow: 0 0 32px -4px rgba(16, 185, 129, 0.26);
 }
 
-/* Christmas Animations */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Aurora ribbon */
+@keyframes aurora-drift {
+  0%, 100% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+    opacity: 0.48;
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.08);
+    opacity: 0.7;
+  }
+}
+
+.aurora-orb {
+  animation: aurora-drift 11s ease-in-out infinite;
+}
+
+/* Christmas & Cinematic Animations */
 @keyframes festive-twinkle {
   0%, 100% {
     opacity: 1;
     transform: scale(1);
   }
   50% {
-    opacity: 0.35;
-    transform: scale(0.8);
+    opacity: 0.32;
+    transform: scale(0.75);
   }
 }
 
@@ -92,7 +189,7 @@
 @keyframes festive-fade-up {
   0% {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(18px);
   }
   100% {
     opacity: 1;
@@ -105,7 +202,16 @@
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes festive-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -118,40 +224,63 @@
   }
 }
 
+@keyframes cosmic-impact-shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-7px, 4px); }
+  30% { transform: translate(7px, -4px); }
+  45% { transform: translate(-5px, -3px); }
+  60% { transform: translate(5px, 3px); }
+  75% { transform: translate(-2px, 1px); }
+}
+
 .festive-bulb {
-  animation: festive-twinkle 2.4s ease-in-out infinite;
+  animation: festive-twinkle 2.6s ease-in-out infinite;
 }
 
 .festive-shimmer-text {
-  background: linear-gradient(90deg, #d4af37 0%, #fff6d1 45%, #d4af37 70%, #f3d98b 100%);
-  background-size: 200% auto;
+  background: linear-gradient(90deg, #e2be5a 0%, #fff8dc 38%, #10b981 62%, #f7e3a1 100%);
+  background-size: 240% auto;
   color: transparent;
   background-clip: text;
   -webkit-background-clip: text;
-  animation: festive-shimmer 2.2s linear infinite;
+  animation: festive-shimmer 4s linear infinite;
 }
 
 .festive-fade-up {
-  animation: festive-fade-up 0.7s ease-out forwards;
+  animation: festive-fade-up 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .festive-float {
-  animation: festive-float 2.6s ease-in-out infinite;
+  animation: festive-float 3s ease-in-out infinite;
+}
+
+.festive-spin-slow {
+  animation: festive-spin-slow 18s linear infinite;
 }
 
 .festive-progress {
   animation: festive-progress-fill 1.7s ease-out forwards;
 }
 
-@keyframes cosmic-impact-shake {
-  0%, 100% { transform: translate(0, 0); }
-  15% { transform: translate(-6px, 4px); }
-  30% { transform: translate(6px, -4px); }
-  45% { transform: translate(-4px, -3px); }
-  60% { transform: translate(4px, 3px); }
-  75% { transform: translate(-2px, 1px); }
+.cosmic-shake {
+  animation: cosmic-impact-shake 0.44s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-.cosmic-shake {
-  animation: cosmic-impact-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+/* Range slider polish for mobile judging */
+input[type="range"] {
+  height: 6px;
+  border-radius: 999px;
+  accent-color: #10b981;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-orb,
+  .festive-bulb,
+  .festive-shimmer-text,
+  .festive-fade-up,
+  .festive-float,
+  .festive-spin-slow,
+  .cosmic-shake {
+    animation: none !important;
+  }
 }

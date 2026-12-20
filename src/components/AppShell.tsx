@@ -4,6 +4,7 @@ import {
   Calendar,
   LogOut,
   MonitorPlay,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
   UserCheck,
@@ -33,56 +34,83 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
     systemControls,
     effectiveOnline,
+    isSyncing,
+    pendingSyncCount,
   } = usePlatform();
 
   return (
     <div className="relative z-10 min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-gold/20 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-gold/40 bg-emerald-950 text-gold shadow-[0_0_15px_rgba(212,175,55,0.2)]">
-              <Sparkles className="h-4 w-4" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-gold/40 bg-gradient-to-br from-emerald-900/90 to-[#061812] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)]">
+              <Sparkles className="h-4.5 w-4.5" />
             </div>
             <div>
-              <div className="festive-shimmer-text font-display text-sm font-bold tracking-wider">
+              <div className="festive-shimmer-text font-display text-sm font-bold tracking-[0.14em] sm:text-base">
                 CHRISTMAS 2026
               </div>
-              <div className="text-[11px] uppercase tracking-wider text-silver/75">
-                {activeRole} Workspace · {session?.name}
+              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-silver/70">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span>{activeRole}</span>
+                <span>·</span>
+                <span className="max-w-[140px] truncate text-gold-soft/90 sm:max-w-[260px]">
+                  {session?.name}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <span
-              className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
-                effectiveOnline
-                  ? 'border-emerald-500/30 bg-emerald-950/70 text-emerald-300'
-                  : 'border-amber-500/30 bg-amber-950/70 text-amber-300'
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold sm:inline-flex ${
+                !effectiveOnline
+                  ? 'border-amber-500/35 bg-amber-950/70 text-amber-300'
+                  : isSyncing
+                  ? 'border-sky-500/35 bg-sky-950/70 text-sky-300'
+                  : pendingSyncCount > 0
+                  ? 'border-gold/35 bg-gold/10 text-gold-soft'
+                  : 'border-emerald-500/30 bg-emerald-950/70 text-emerald-300'
               }`}
             >
-              {effectiveOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-              {effectiveOnline ? 'Online' : 'Offline'}
+              {!effectiveOnline ? (
+                <WifiOff className="h-3 w-3" />
+              ) : isSyncing ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : (
+                <Wifi className="h-3 w-3" />
+              )}
+              {!effectiveOnline
+                ? 'Offline'
+                : isSyncing
+                ? 'Syncing…'
+                : pendingSyncCount > 0
+                ? `${pendingSyncCount} Pending`
+                : 'Synced'}
             </span>
 
-            <button
-              onClick={() => setProjectorMode(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-gold/30 bg-surface-secondary px-3 py-1.5 text-xs text-gold-soft hover:bg-surface-elevated"
-            >
-              <MonitorPlay className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Projector</span>
-            </button>
+            {activeRole !== 'judge' && (
+              <button
+                onClick={() => setProjectorMode(true)}
+                className="flex items-center gap-1.5 rounded-xl border border-gold/30 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-gold-soft transition hover:border-gold/55 hover:bg-surface-elevated"
+              >
+                <MonitorPlay className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Projector</span>
+              </button>
+            )}
+
             <button
               onClick={() => void logout()}
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-surface-secondary px-3 py-1.5 text-xs text-silver hover:text-white"
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-silver transition hover:border-rose-400/40 hover:text-white"
             >
-              <LogOut className="h-3.5 w-3.5" /> Sign Out
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </div>
 
         {activeRole === 'admin' && (
-          <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2.5 sm:px-6">
+          <nav className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 pb-3 sm:px-6">
             {ADMIN_NAV.map((item) => {
               const Icon = item.icon;
               const active = adminTab === item.id;
@@ -92,8 +120,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setAdminTab(item.id)}
                   className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                     active
-                      ? 'bg-emerald-600 text-white shadow'
-                      : 'text-silver/80 hover:bg-surface-secondary hover:text-white'
+                      ? 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-[0_0_20px_rgba(16,185,129,0.3)]'
+                      : 'border border-transparent text-silver/75 hover:border-white/10 hover:bg-surface-secondary/80 hover:text-white'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -101,17 +129,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               );
             })}
-          </div>
+          </nav>
         )}
       </header>
 
       {systemControls.fullPlatformPause && (
-        <div className="border-b border-red-500/40 bg-red-950/80 px-4 py-2 text-center text-xs font-semibold text-red-200">
-          EMERGENCY PAUSE ACTIVE ({systemControls.pauseReason || 'Admin Pause'}) — Pending local judging data is preserved.
+        <div className="border-b border-rose-500/40 bg-rose-950/85 px-4 py-2 text-center text-xs font-semibold text-rose-200">
+          EMERGENCY PAUSE ACTIVE ({systemControls.pauseReason || 'Admin Pause'}) — Pending judging data stays safe on your device.
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
+      <main className="festive-fade-up mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
     </div>
   );
 }
