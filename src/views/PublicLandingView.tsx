@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FileImage,
+  Globe,
   KeyRound,
   Lock,
   LogIn,
@@ -21,6 +22,12 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
+import {
+  LANG_OPTIONS,
+  eventMatchesSearch,
+  formatEventDescription,
+  formatEventName,
+} from '../utils/i18n';
 
 type EventFilter = 'all' | 'open' | 'blocked' | 'individual' | 'team';
 
@@ -31,6 +38,8 @@ export function PublicLandingView() {
     announcements,
     results,
     systemControls,
+    language,
+    setLanguage,
     loginWithRole,
     loginJudgeWithCredentials,
     loginWithGoogle,
@@ -54,7 +63,8 @@ export function PublicLandingView() {
 
   const globalRegReason = systemControls.fullPlatformPause
     ? systemControls.pauseReason || 'Platform temporarily paused by Admin.'
-    : systemControls.functionStopReasons.registrations || 'All event registrations are closed by Admin.';
+    : systemControls.functionStopReasons.registrations ||
+      'All event registrations are closed by Admin.';
 
   const eventCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -90,7 +100,6 @@ export function PublicLandingView() {
   );
 
   const filteredEvents = useMemo(() => {
-    const q = eventSearch.trim().toLowerCase();
     return [...events]
       .sort((a, b) => a.eventNumber - b.eventNumber)
       .filter((evt) => {
@@ -101,12 +110,7 @@ export function PublicLandingView() {
         if (eventFilter === 'blocked' && !isClosed && !isFull) return false;
         if (eventFilter === 'individual' && evt.participationType !== 'individual') return false;
         if (eventFilter === 'team' && evt.participationType !== 'team') return false;
-        if (!q) return true;
-        return (
-          evt.name.toLowerCase().includes(q) ||
-          evt.description.toLowerCase().includes(q) ||
-          String(evt.eventNumber).includes(q)
-        );
+        return eventMatchesSearch(evt, eventSearch);
       });
   }, [events, eventFilter, eventSearch, globalRegBlocked, eventCounts]);
 
@@ -172,8 +176,7 @@ export function PublicLandingView() {
 
   return (
     <div className="relative z-10 min-h-screen">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-gold/45 bg-gradient-to-br from-emerald-900/90 to-[#051410] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)]">
@@ -190,7 +193,30 @@ export function PublicLandingView() {
           </div>
 
           <div className="flex items-center gap-2">
+            <div
+              className="hidden items-center gap-0.5 rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5 lg:flex"
+              role="group"
+              aria-label="Language"
+            >
+              <Globe className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-gold/75" />
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLanguage(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    language === opt.id
+                      ? 'bg-gold text-[#04100c]'
+                      : 'text-silver/75 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <button
+              type="button"
               onClick={() => window.dispatchEvent(new Event('xmas26:replay-intro'))}
               title="Replay Cinematic Intro"
               className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-surface-secondary/75 px-3 py-2 text-xs font-medium text-silver transition hover:border-gold/40 hover:text-gold-soft md:flex"
@@ -198,6 +224,7 @@ export function PublicLandingView() {
               <Play className="h-3.5 w-3.5" /> Intro
             </button>
             <button
+              type="button"
               onClick={() => setProjectorMode(true)}
               className="flex items-center gap-1.5 rounded-xl border border-gold/35 bg-surface-secondary/80 px-3 py-2 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated"
             >
@@ -205,6 +232,7 @@ export function PublicLandingView() {
               <span className="hidden sm:inline">Projector</span>
             </button>
             <button
+              type="button"
               onClick={() => openAuth('participant')}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition hover:brightness-110"
             >
@@ -213,19 +241,41 @@ export function PublicLandingView() {
             </button>
           </div>
         </div>
+
+        <div className="flex items-center justify-end px-4 pb-2 lg:hidden">
+          <div
+            className="flex items-center gap-0.5 rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5"
+            role="group"
+            aria-label="Language"
+          >
+            <Globe className="ml-1.5 mr-0.5 h-3 w-3 text-gold/75" />
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLanguage(opt.id)}
+                className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                  language === opt.id
+                    ? 'bg-gold text-[#04100c]'
+                    : 'text-silver/75 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
-      {/* Live Global Block / Pause Banner */}
       {globalRegBlocked && (
         <div className="border-b border-rose-500/45 bg-rose-950/90 px-4 py-2.5 text-center text-xs font-semibold text-rose-100">
           <span className="inline-flex items-center gap-1.5">
             <Ban className="h-3.5 w-3.5 text-rose-300" />
-            All Registrations Currently Stopped — {globalRegReason}
+            All Registrations Currently Stopped - {globalRegReason}
           </span>
         </div>
       )}
 
-      {/* Hero Bento Section */}
       <section className="mx-auto max-w-7xl px-4 pb-10 pt-10 sm:px-6 sm:pt-14">
         <div
           onMouseMove={handleSpotlightMove}
@@ -256,6 +306,7 @@ export function PublicLandingView() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <button
+              type="button"
               onClick={() => openAuth('participant')}
               className={`rounded-2xl px-7 py-3.5 text-sm font-bold shadow-lg transition hover:scale-[1.02] ${
                 globalRegBlocked
@@ -266,12 +317,14 @@ export function PublicLandingView() {
               {globalRegBlocked ? 'View My Registrations' : 'Register Instantly'}
             </button>
             <button
+              type="button"
               onClick={() => openAuth('judge')}
               className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-950/60 px-6 py-3.5 text-sm font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-900/60"
             >
               <UserCheck className="h-4 w-4" /> Judge Login
             </button>
             <button
+              type="button"
               onClick={() => setProjectorMode(true)}
               className="rounded-2xl border border-white/15 bg-surface-secondary/75 px-6 py-3.5 text-sm font-semibold text-silver transition hover:border-gold/45 hover:text-white"
             >
@@ -294,19 +347,25 @@ export function PublicLandingView() {
               >
                 {openEventsCount}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Open Now</div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
+                Open Now
+              </div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div className="tabular-nums font-display text-2xl font-bold text-white sm:text-3xl">
                 {totalParticipants}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Registered</div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
+                Registered
+              </div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div className="tabular-nums font-display text-2xl font-bold text-gold-soft sm:text-3xl">
                 {publishedResults.length}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Results Live</div>
+              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
+                Results Live
+              </div>
             </div>
           </div>
         </div>
@@ -337,7 +396,11 @@ export function PublicLandingView() {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {publicAnnouncements.map((ann) => (
-              <div key={ann.id} onMouseMove={handleSpotlightMove} className="festive-card spotlight-card rounded-2xl p-5">
+              <div
+                key={ann.id}
+                onMouseMove={handleSpotlightMove}
+                className="festive-card spotlight-card rounded-2xl p-5"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="font-semibold text-white">{ann.title}</h4>
                   <span className="font-mono text-[11px] text-text-secondary">
@@ -364,6 +427,7 @@ export function PublicLandingView() {
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {publishedResults.map((res) => {
               const evt = events.find((e) => e.id === res.eventId);
+              const title = evt ? formatEventName(evt, language) : res.eventId;
               return (
                 <div
                   key={res.eventId}
@@ -373,7 +437,9 @@ export function PublicLandingView() {
                   <div className="font-mono text-xs font-semibold text-gold">
                     EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')}
                   </div>
-                  <h4 className="mt-1 font-display text-lg font-bold text-white">{evt?.name}</h4>
+                  <h4 className="mt-1 font-display text-lg font-bold leading-snug text-white">
+                    {title}
+                  </h4>
                   <div className="mt-4 space-y-2">
                     {res.rankings.slice(0, 3).map((r) => (
                       <div
@@ -417,8 +483,8 @@ export function PublicLandingView() {
                 type="text"
                 value={eventSearch}
                 onChange={(e) => setEventSearch(e.target.value)}
-                placeholder="Search event..."
-                className="w-44 rounded-xl border border-white/12 bg-surface-secondary/80 py-2 pl-8 pr-3 text-xs text-white placeholder:text-silver/45 sm:w-52"
+                placeholder="Search EN / தமிழ்..."
+                className="w-44 rounded-xl border border-white/12 bg-surface-secondary/80 py-2 pl-8 pr-3 text-xs text-white placeholder:text-silver/45 sm:w-56"
               />
             </div>
 
@@ -461,8 +527,12 @@ export function PublicLandingView() {
                       {evt.participationType === 'team' ? ` · Max ${evt.maxTeamSize}` : ''}
                     </span>
                   </div>
-                  <h4 className="mt-2.5 text-base font-semibold text-white">{evt.name}</h4>
-                  <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">{evt.description}</p>
+                  <h4 className="mt-2.5 text-base font-semibold leading-snug text-white">
+                    {formatEventName(evt, language)}
+                  </h4>
+                  <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+                    {formatEventDescription(evt, language)}
+                  </p>
                 </div>
                 <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3 text-xs">
                   <span className="inline-flex items-center gap-1.5 text-silver/80">
@@ -507,6 +577,7 @@ export function PublicLandingView() {
                 <p className="text-[11px] text-silver/65">Select your workspace role below</p>
               </div>
               <button
+                type="button"
                 onClick={() => setAuthModalOpen(false)}
                 className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-silver hover:text-white"
                 aria-label="Close modal"
@@ -543,7 +614,9 @@ export function PublicLandingView() {
               {selectedRole === 'judge' ? (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-silver/85">Judge User ID</label>
+                    <label className="block text-xs font-medium text-silver/85">
+                      Judge User ID
+                    </label>
                     <input
                       type="text"
                       required
@@ -579,7 +652,11 @@ export function PublicLandingView() {
                         className="absolute right-3 top-3 text-silver/70 hover:text-white"
                         aria-label="Toggle password visibility"
                       >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
                       </button>
                     </div>
                   </div>

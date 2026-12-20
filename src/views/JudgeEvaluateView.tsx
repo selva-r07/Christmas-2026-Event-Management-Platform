@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   CloudOff,
   Download,
+  Globe,
   Lock,
   RefreshCw,
   Save,
@@ -22,6 +23,13 @@ import {
 } from 'lucide-react';
 import { getJudgeUserId, usePlatform } from '../context/PlatformContext';
 import type { AttendanceStatus } from '../types/christmas';
+import {
+  LANG_OPTIONS,
+  formatCriterionDescription,
+  formatCriterionLabel,
+  formatEventName,
+  getJudgeUiText,
+} from '../utils/i18n';
 import { computeWeightedTotal } from '../utils/scoring';
 
 type JudgeTab = 'attendance' | 'evaluation';
@@ -41,6 +49,8 @@ export function JudgeEvaluateView() {
     judges,
     registrations,
     evaluations,
+    language,
+    setLanguage,
     effectiveOnline,
     isSyncing,
     pendingSyncCount,
@@ -52,6 +62,7 @@ export function JudgeEvaluateView() {
     importJudgeLocalBackup,
   } = usePlatform();
 
+  const t = getJudgeUiText(language);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const judge = judges.find((j) => j.id === session?.judgeSlotId);
   const assignedEvents = useMemo(
@@ -72,7 +83,6 @@ export function JudgeEvaluateView() {
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [lowBatteryPct, setLowBatteryPct] = useState<number | null>(null);
 
-  // Warn judges on supported browsers when battery <= 20%
   useEffect(() => {
     const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> };
     if (!nav.getBattery) return;
@@ -107,7 +117,6 @@ export function JudgeEvaluateView() {
     };
   }, []);
 
-  // All non-rejected registrations appear automatically (no Admin approval wait)
   const eventEntries = useMemo(
     () =>
       registrations.filter(
@@ -143,7 +152,6 @@ export function JudgeEvaluateView() {
     });
   }, [eventEntries, attFilter, searchQuery]);
 
-  // Present entries float to the top inside Evaluation
   const evalEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...eventEntries]
@@ -182,17 +190,16 @@ export function JudgeEvaluateView() {
     }
   }, [existingEval?.id, existingEval?.localSavedAtIso, activeEvent?.id, activeReg?.id]);
 
-  // Auto-reset 2-tap confirm button after 4 seconds
   useEffect(() => {
     if (!confirmSubmit) return;
-    const t = setTimeout(() => setConfirmSubmit(false), 4000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setConfirmSubmit(false), 4000);
+    return () => clearTimeout(timer);
   }, [confirmSubmit]);
 
   if (!judge) {
     return (
       <div className="festive-card rounded-2xl p-6 text-sm text-amber-300">
-        Judge profile not found. Please sign out and log in again.
+        {t.judgeMissing}
       </div>
     );
   }
@@ -223,14 +230,20 @@ export function JudgeEvaluateView() {
     e.target.value = '';
   };
 
+  const attFilterLabel = (f: AttendanceFilter) => {
+    if (f === 'all') return t.all;
+    if (f === 'present') return t.present;
+    if (f === 'absent') return t.absent;
+    return t.unmarked;
+  };
+
   return (
     <div className="space-y-5">
-      {/* Low-Battery Continuity Warning */}
       {lowBatteryPct !== null && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/45 bg-amber-950/75 px-4 py-3 text-xs text-amber-100">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 text-amber-300" />
-            Low battery ({lowBatteryPct}%). Tap Sync Now so you can safely switch to another phone!
+            {t.lowBatteryPrefix} ({lowBatteryPct}%). {t.lowBatteryHint}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -238,20 +251,19 @@ export function JudgeEvaluateView() {
               onClick={() => void syncPendingEvaluations()}
               className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-[#05110d]"
             >
-              Sync Now
+              {t.syncNow}
             </button>
             <button
               type="button"
               onClick={exportJudgeLocalBackup}
               className="rounded-lg border border-amber-300/40 px-3 py-1 font-semibold text-amber-100"
             >
-              Export Backup
+              {t.exportBackup}
             </button>
           </div>
         </div>
       )}
 
-      {/* Compact Judge Header & Event Selector */}
       <div className="festive-card festive-gold-border rounded-3xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -262,6 +274,29 @@ export function JudgeEvaluateView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Judge Quick Language Switcher */}
+            <div
+              className="flex items-center gap-1 rounded-xl border border-gold/30 bg-surface-secondary/90 p-1"
+              role="group"
+              aria-label={t.languageLabel}
+            >
+              <Globe className="ml-1.5 h-3.5 w-3.5 text-gold/80" />
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLanguage(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    language === opt.id
+                      ? 'bg-gold text-[#04100c]'
+                      : 'text-silver/75 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
                 effectiveOnline
@@ -270,7 +305,7 @@ export function JudgeEvaluateView() {
               }`}
             >
               {effectiveOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-              {effectiveOnline ? 'Cloud Live' : 'Offline Safe'}
+              {effectiveOnline ? t.cloudLive : t.offlineSafe}
             </span>
 
             <button
@@ -280,13 +315,13 @@ export function JudgeEvaluateView() {
               className="flex items-center gap-1.5 rounded-xl bg-gold px-3.5 py-1.5 text-xs font-bold text-[#04100c] transition hover:bg-gold-soft disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              Sync {pendingSyncCount > 0 ? `(${pendingSyncCount})` : ''}
+              {t.sync} {pendingSyncCount > 0 ? `(${pendingSyncCount})` : ''}
             </button>
 
             <button
               type="button"
               onClick={exportJudgeLocalBackup}
-              title="Export backup file for offline phone swap"
+              title={t.exportTooltip}
               className="rounded-xl border border-white/15 bg-surface-secondary p-2 text-silver transition hover:border-gold/40 hover:text-gold"
             >
               <Download className="h-3.5 w-3.5" />
@@ -295,7 +330,7 @@ export function JudgeEvaluateView() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Restore backup file from previous phone"
+              title={t.importTooltip}
               className="rounded-xl border border-white/15 bg-surface-secondary p-2 text-silver transition hover:border-emerald-400/50 hover:text-emerald-300"
             >
               <Upload className="h-3.5 w-3.5" />
@@ -310,11 +345,10 @@ export function JudgeEvaluateView() {
           </div>
         </div>
 
-        {/* Event Picker + KPI Bar */}
         <div className="mt-5 grid gap-4 md:grid-cols-12">
           <div className="md:col-span-5">
             <label className="block text-[11px] font-medium uppercase tracking-wider text-silver/70">
-              Assigned Event
+              {t.assignedEvent}
             </label>
             <select
               value={activeEvent?.id || ''}
@@ -323,23 +357,23 @@ export function JudgeEvaluateView() {
                 setSearchQuery('');
                 setSelectedRegId('');
               }}
-              className="mt-1.5 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3.5 py-2.5 text-sm font-medium text-white"
+              className="mt-1.5 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3.5 py-2.5 text-sm font-medium leading-snug text-white"
             >
               {assignedEvents.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  #{String(ev.eventNumber).padStart(2, '0')} — {ev.name}
+                  #{String(ev.eventNumber).padStart(2, '0')} — {formatEventName(ev, language)}
                 </option>
               ))}
             </select>
             {activeEvent && (
-              <div className="mt-2 flex items-center gap-2 text-[11px] text-silver/70">
-                <span>Your Check-In:</span>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-silver/70">
+                <span>{t.yourCheckIn}</span>
                 {(['present', 'absent'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
                     onClick={() => markJudgeAttendance(judge.id, activeEvent.id, st)}
-                    className={`rounded-md px-2 py-0.5 font-semibold uppercase ${
+                    className={`rounded-md px-2 py-0.5 font-semibold ${
                       judgeAtt === st
                         ? st === 'present'
                           ? 'bg-emerald-600 text-white'
@@ -347,7 +381,7 @@ export function JudgeEvaluateView() {
                         : 'border border-white/15 bg-white/5 text-silver/70'
                     }`}
                   >
-                    {st}
+                    {st === 'present' ? t.judgePresent : t.judgeAbsent}
                   </button>
                 ))}
               </div>
@@ -356,21 +390,21 @@ export function JudgeEvaluateView() {
 
           <div className="grid grid-cols-3 gap-2.5 md:col-span-7">
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">Present</div>
+              <div className="text-[10px] uppercase tracking-wider text-silver/65">{t.present}</div>
               <div className="tabular-nums mt-1 font-mono text-xl font-bold text-emerald-400">
                 {attendanceCounts.present}
                 <span className="text-xs text-silver/50"> / {eventEntries.length}</span>
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">Scored</div>
+              <div className="text-[10px] uppercase tracking-wider text-silver/65">{t.scored}</div>
               <div className="tabular-nums mt-1 font-mono text-xl font-bold text-gold">
                 {scoredCount}
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
               <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-silver/65">
-                <span>Done</span>
+                <span>{t.done}</span>
                 <span className="tabular-nums font-mono text-gold-soft">{progressPct}%</span>
               </div>
               <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
@@ -384,7 +418,6 @@ export function JudgeEvaluateView() {
         </div>
       </div>
 
-      {/* ONLY 2 Judge Duties: Attendance | Evaluation */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
@@ -395,8 +428,8 @@ export function JudgeEvaluateView() {
               : 'border-white/10 bg-surface-secondary/75 text-silver/80 hover:border-gold/30 hover:text-white'
           }`}
         >
-          <Users className="h-4 w-4" />
-          1. Attendance
+          <Users className="h-4 w-4 shrink-0" />
+          <span>{t.tabAttendance}</span>
         </button>
         <button
           type="button"
@@ -407,21 +440,22 @@ export function JudgeEvaluateView() {
               : 'border-white/10 bg-surface-secondary/75 text-silver/80 hover:border-gold/30 hover:text-white'
           }`}
         >
-          <ClipboardCheck className="h-4 w-4" />
-          2. Evaluation
+          <ClipboardCheck className="h-4 w-4 shrink-0" />
+          <span>{t.tabEvaluation}</span>
         </button>
       </div>
 
       {!activeEvent ? (
         <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
-          No events are assigned to your account yet. Ask the Admin to assign events in Judge Management.
+          {t.noAssignedEvents}
         </div>
       ) : eventEntries.length === 0 ? (
         <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
-          No participants have registered for <strong className="text-white">{activeEvent.name}</strong> yet.
+          {t.noParticipantsPrefix}{' '}
+          <strong className="text-white">{formatEventName(activeEvent, language)}</strong>{' '}
+          {t.noParticipantsSuffix}
         </div>
       ) : tab === 'attendance' ? (
-        /* TAB 1: PARTICIPANT ATTENDANCE */
         <div className="festive-card rounded-3xl p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative min-w-[210px] flex-1">
@@ -430,7 +464,7 @@ export function JudgeEvaluateView() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search Receipt ID (XMAS26-...) or name"
+                placeholder={t.searchAttendance}
                 className="w-full rounded-xl border border-white/12 bg-surface-secondary py-2 pl-9 pr-3 text-xs text-white placeholder:text-silver/45 sm:text-sm"
               />
             </div>
@@ -441,13 +475,13 @@ export function JudgeEvaluateView() {
                   key={f}
                   type="button"
                   onClick={() => setAttFilter(f)}
-                  className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold capitalize transition ${
+                  className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold transition ${
                     attFilter === f
                       ? 'bg-gold text-[#05120e]'
                       : 'border border-white/10 bg-surface-secondary/70 text-silver/75 hover:text-white'
                   }`}
                 >
-                  {f}
+                  {attFilterLabel(f)}
                 </button>
               ))}
             </div>
@@ -465,13 +499,13 @@ export function JudgeEvaluateView() {
                     <div className="flex items-center gap-2 font-mono text-[11px] text-gold">
                       <span>{reg.referenceId}</span>
                       {st === 'present' && (
-                        <span className="rounded-full bg-emerald-950 px-2 py-0.5 text-[10px] text-emerald-300">
-                          Present
+                        <span className="rounded-full bg-emerald-950 px-2 py-0.5 font-sans text-[10px] text-emerald-300">
+                          {t.present}
                         </span>
                       )}
                       {st === 'absent' && (
-                        <span className="rounded-full bg-rose-950 px-2 py-0.5 text-[10px] text-rose-300">
-                          Absent
+                        <span className="rounded-full bg-rose-950 px-2 py-0.5 font-sans text-[10px] text-rose-300">
+                          {t.absent}
                         </span>
                       )}
                     </div>
@@ -479,11 +513,13 @@ export function JudgeEvaluateView() {
                       {reg.teamName || reg.participantName}
                     </div>
                     {reg.teamName && (
-                      <div className="text-[11px] text-silver/65">Lead: {reg.participantName}</div>
+                      <div className="text-[11px] text-silver/65">
+                        {t.lead}: {reg.participantName}
+                      </div>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => markParticipantAttendance(reg.id, 'present')}
@@ -493,7 +529,7 @@ export function JudgeEvaluateView() {
                           : 'border border-emerald-500/30 bg-emerald-950/35 text-emerald-300 hover:bg-emerald-900/55'
                       }`}
                     >
-                      <Check className="h-3.5 w-3.5" /> Present
+                      <Check className="h-3.5 w-3.5" /> {t.present}
                     </button>
                     <button
                       type="button"
@@ -504,7 +540,7 @@ export function JudgeEvaluateView() {
                           : 'border border-rose-500/30 bg-rose-950/35 text-rose-300 hover:bg-rose-900/55'
                       }`}
                     >
-                      <XCircle className="h-3.5 w-3.5" /> Absent
+                      <XCircle className="h-3.5 w-3.5" /> {t.absent}
                     </button>
                     {st === 'present' && (
                       <button
@@ -515,7 +551,7 @@ export function JudgeEvaluateView() {
                         }}
                         className="flex items-center gap-1 rounded-xl bg-gold/18 px-3 py-2 text-xs font-bold text-gold-soft hover:bg-gold/30"
                       >
-                        Score <ArrowRight className="h-3.5 w-3.5" />
+                        {t.scoreJump} <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -525,20 +561,21 @@ export function JudgeEvaluateView() {
 
             {attendanceList.length === 0 && (
               <div className="rounded-2xl border border-white/8 bg-surface-secondary/40 p-8 text-center text-xs text-text-secondary">
-                No participants match the current filter.
+                {t.noFilterMatch}
               </div>
             )}
           </div>
         </div>
       ) : (
-        /* TAB 2: EVALUATION WORKSPACE */
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="festive-card flex flex-col rounded-3xl p-4 lg:col-span-4">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-gold">
-                <Award className="h-4 w-4" /> Entries ({evalEntries.length})
+                <Award className="h-4 w-4" /> {t.entries} ({evalEntries.length})
               </h3>
-              <span className="font-mono text-[11px] text-emerald-300">{scoredCount} done</span>
+              <span className="font-mono text-[11px] text-emerald-300">
+                {scoredCount} {t.done}
+              </span>
             </div>
 
             <div className="relative mt-3">
@@ -547,7 +584,7 @@ export function JudgeEvaluateView() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search ID or name..."
+                placeholder={t.searchEntries}
                 className="w-full rounded-xl border border-white/10 bg-surface-secondary py-2 pl-8 pr-3 text-xs text-white"
               />
             </div>
@@ -582,13 +619,13 @@ export function JudgeEvaluateView() {
                           <CheckCircle2 className="h-3 w-3" /> {evRec.totalScore}/{evRec.maxPossibleScore}
                         </span>
                       ) : evRec ? (
-                        <span className="rounded-full bg-amber-950 px-2 py-0.5 text-amber-300">
-                          Draft
+                        <span className="rounded-full bg-amber-950 px-2 py-0.5 font-sans text-amber-300">
+                          {t.draft}
                         </span>
                       ) : isAbsent ? (
-                        <span className="text-rose-300/80">Absent</span>
+                        <span className="font-sans text-rose-300/80">{t.absent}</span>
                       ) : (
-                        <span className="text-silver/55">Pending</span>
+                        <span className="font-sans text-silver/55">{t.pending}</span>
                       )}
                     </div>
                     <div className="mt-1 truncate text-xs font-semibold text-white">
@@ -604,16 +641,16 @@ export function JudgeEvaluateView() {
             <div className="festive-card space-y-5 rounded-3xl p-5 sm:p-6 lg:col-span-8">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
                 <div>
-                  <div className="flex items-center gap-2 font-mono text-xs text-gold">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-gold">
                     <span>{activeReg.referenceId}</span>
                     {activeReg.attendanceStatus === 'present' && (
-                      <span className="rounded-full bg-emerald-950 px-2 py-0.5 text-[10px] font-sans text-emerald-300">
-                        Present
+                      <span className="rounded-full bg-emerald-950 px-2 py-0.5 font-sans text-[10px] text-emerald-300">
+                        {t.present}
                       </span>
                     )}
                     {activeReg.attendanceStatus === 'absent' && (
-                      <span className="rounded-full bg-rose-950 px-2 py-0.5 text-[10px] font-sans text-rose-300">
-                        Marked Absent
+                      <span className="rounded-full bg-rose-950 px-2 py-0.5 font-sans text-[10px] text-rose-300">
+                        {t.markedAbsent}
                       </span>
                     )}
                   </div>
@@ -621,14 +658,19 @@ export function JudgeEvaluateView() {
                     {activeReg.teamName || activeReg.participantName}
                   </h3>
                   {activeReg.teamName && (
-                    <p className="text-xs text-silver/70">Lead: {activeReg.participantName}</p>
+                    <p className="text-xs text-silver/70">
+                      {t.lead}: {activeReg.participantName}
+                    </p>
                   )}
+                  <p className="mt-1 text-xs leading-snug text-gold-soft/85">
+                    {formatEventName(activeEvent, language)}
+                  </p>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <div className="rounded-2xl border border-gold/40 bg-emerald-950/70 px-4 py-2 text-right">
                     <div className="text-[10px] uppercase tracking-wider text-gold-soft">
-                      Total Score
+                      {t.totalScore}
                     </div>
                     <div className="tabular-nums font-mono text-xl font-bold text-white">
                       {liveTotal.totalScore}{' '}
@@ -636,22 +678,22 @@ export function JudgeEvaluateView() {
                     </div>
                   </div>
                   {existingEval && (
-                    <span className="hidden items-center gap-1 rounded-full border border-white/15 bg-surface-secondary px-3 py-1.5 text-[10px] font-semibold uppercase sm:inline-flex">
+                    <span className="hidden items-center gap-1 rounded-full border border-white/15 bg-surface-secondary px-3 py-1.5 text-[10px] font-semibold sm:inline-flex">
                       {existingEval.syncStatus === 'server-confirmed' ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                       ) : (
                         <CloudOff className="h-3.5 w-3.5 text-amber-400" />
                       )}
-                      {existingEval.syncStatus === 'server-confirmed' ? 'Synced' : 'Local'}
+                      {existingEval.syncStatus === 'server-confirmed' ? t.syncedBadge : t.localBadge}
                     </span>
                   )}
                 </div>
               </div>
 
               {existingEval?.locked && (
-                <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/55 p-3.5 text-xs text-emerald-200">
+                <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/55 p-3.5 text-xs leading-relaxed text-emerald-200">
                   <Lock className="h-4 w-4 shrink-0" />
-                  Final score submitted and locked. Contact Admin if a reopen is required.
+                  {t.lockedNotice}
                 </div>
               )}
 
@@ -659,6 +701,7 @@ export function JudgeEvaluateView() {
                 {activeEvent.criteria.map((c) => {
                   const val = scores[c.id] ?? 0;
                   const half = Math.round((c.maxMarks / 2) * 2) / 2;
+                  const desc = formatCriterionDescription(c, language);
                   return (
                     <div
                       key={c.id}
@@ -666,14 +709,14 @@ export function JudgeEvaluateView() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <div className="text-sm font-semibold text-white">
-                            {c.label}
+                          <div className="text-sm font-semibold leading-snug text-white">
+                            {formatCriterionLabel(c, language)}
                             {c.weight !== 1 && (
                               <span className="ml-1.5 text-xs font-normal text-gold">(x{c.weight})</span>
                             )}
                           </div>
-                          {c.description && (
-                            <p className="text-[11px] text-silver/65">{c.description}</p>
+                          {desc && (
+                            <p className="mt-0.5 text-[11px] leading-relaxed text-silver/65">{desc}</p>
                           )}
                         </div>
                         <div className="flex items-center gap-2">
@@ -725,15 +768,13 @@ export function JudgeEvaluateView() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-silver/80">
-                  Confidential Remarks (Optional)
-                </label>
+                <label className="block text-xs font-medium text-silver/80">{t.remarksLabel}</label>
                 <textarea
                   rows={2}
                   disabled={existingEval?.locked}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Private evaluation notes (never shown publicly)..."
+                  placeholder={t.remarksPlaceholder}
                   className="mt-1.5 w-full rounded-xl border border-white/15 bg-surface-secondary px-3.5 py-2.5 text-sm text-white placeholder:text-silver/40"
                 />
               </div>
@@ -753,7 +794,7 @@ export function JudgeEvaluateView() {
                     }
                     className="flex items-center gap-2 rounded-xl border border-gold/40 bg-surface-secondary px-4 py-2.5 text-xs font-semibold text-gold-soft hover:bg-surface-elevated"
                   >
-                    <Save className="h-4 w-4" /> Save Draft
+                    <Save className="h-4 w-4" /> {t.saveDraft}
                   </button>
                   <button
                     type="button"
@@ -778,7 +819,7 @@ export function JudgeEvaluateView() {
                     }`}
                   >
                     <Send className="h-4 w-4" />
-                    {confirmSubmit ? 'Tap Again to Lock & Submit' : 'Submit Final Score'}
+                    {confirmSubmit ? t.confirmSubmit : t.submitFinal}
                   </button>
                 </div>
               )}

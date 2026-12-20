@@ -4,8 +4,10 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  Database,
   Lock,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Trash2,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { EventLifecycleStatus, EventRecord, ScoringCriterion } from '../types/christmas';
+import { eventMatchesSearch, formatEventName } from '../utils/i18n';
 
 type FilterMode = 'all' | 'reg_open' | 'reg_blocked' | 'active' | 'individual' | 'team';
 
@@ -27,23 +30,32 @@ function EventConfigCard({
   globalRegBlocked: boolean;
   onSave: (updated: EventRecord) => void;
 }) {
+  const { language } = usePlatform();
   const [expanded, setExpanded] = useState(false);
   const [name, setName] = useState(event.name);
+  const [nameTa, setNameTa] = useState(event.nameTa || '');
   const [description, setDescription] = useState(event.description);
+  const [descriptionTa, setDescriptionTa] = useState(event.descriptionTa || '');
   const [participationType, setParticipationType] = useState(event.participationType);
   const [maxTeamSize, setMaxTeamSize] = useState(event.maxTeamSize);
-  const [capacityText, setCapacityText] = useState(event.capacity === null ? '' : String(event.capacity));
+  const [capacityText, setCapacityText] = useState(
+    event.capacity === null ? '' : String(event.capacity)
+  );
   const [eligibilityNote, setEligibilityNote] = useState(event.eligibilityNote);
+  const [eligibilityNoteTa, setEligibilityNoteTa] = useState(event.eligibilityNoteTa || '');
   const [tieBreakRule, setTieBreakRule] = useState(event.tieBreakRule);
   const [criteria, setCriteria] = useState<ScoringCriterion[]>(event.criteria);
 
   useEffect(() => {
     setName(event.name);
+    setNameTa(event.nameTa || '');
     setDescription(event.description);
+    setDescriptionTa(event.descriptionTa || '');
     setParticipationType(event.participationType);
     setMaxTeamSize(event.maxTeamSize);
     setCapacityText(event.capacity === null ? '' : String(event.capacity));
     setEligibilityNote(event.eligibilityNote);
+    setEligibilityNoteTa(event.eligibilityNoteTa || '');
     setTieBreakRule(event.tieBreakRule);
     setCriteria(event.criteria);
   }, [event.id, event.updatedAtIso]);
@@ -70,26 +82,39 @@ function EventConfigCard({
       {
         id: `crit_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         label: `Criterion ${prev.length + 1}`,
+        labelTa: '',
         maxMarks: 25,
         weight: 1,
+        description: '',
+        descriptionTa: '',
       },
     ]);
   };
 
   const saveDetails = () => {
-    const parsedCap = capacityText.trim() === '' ? null : Math.max(1, Number(capacityText) || 1);
+    const parsedCap =
+      capacityText.trim() === '' ? null : Math.max(1, Number(capacityText) || 1);
     const criteriaChanged = JSON.stringify(criteria) !== JSON.stringify(event.criteria);
     onSave({
       ...event,
       name: name.trim() || event.name,
+      nameTa: nameTa.trim() || undefined,
       description: description.trim(),
+      descriptionTa: descriptionTa.trim() || undefined,
       isOfficialNameConfirmed: true,
       participationType,
       maxTeamSize: participationType === 'team' ? Math.max(2, Number(maxTeamSize) || 2) : 1,
       capacity: parsedCap,
       eligibilityNote: eligibilityNote.trim(),
+      eligibilityNoteTa: eligibilityNoteTa.trim() || undefined,
       tieBreakRule,
-      criteria,
+      criteria: criteria.map((c) => ({
+        ...c,
+        label: c.label.trim() || 'Criterion',
+        labelTa: c.labelTa?.trim() || undefined,
+        description: c.description?.trim() || undefined,
+        descriptionTa: c.descriptionTa?.trim() || undefined,
+      })),
       criteriaConfigVersion: criteriaChanged
         ? event.criteriaConfigVersion + 1
         : event.criteriaConfigVersion,
@@ -112,11 +137,17 @@ function EventConfigCard({
               {regCount}
               {event.capacity !== null ? ` / ${event.capacity}` : ''} registered
             </span>
+            {event.nameTa && (
+              <span className="rounded-full border border-gold/25 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold-soft">
+                தமிழ் Ready
+              </span>
+            )}
           </div>
-          <h3 className="mt-1.5 text-base font-bold text-white">{event.name}</h3>
+          <h3 className="mt-1.5 text-base font-bold leading-snug text-white">
+            {formatEventName(event, language)}
+          </h3>
         </div>
 
-        {/* Two Independent Controls: Individual Reg Block vs Event Lifecycle */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -127,8 +158,17 @@ function EventConfigCard({
                 : 'border-rose-500/45 bg-rose-950/75 text-rose-200 hover:bg-rose-900/70'
             }`}
           >
-            {event.registrationOpen ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-            Reg: {event.registrationOpen ? (globalRegBlocked ? 'Open (Global Hold)' : 'OPEN') : 'BLOCKED'}
+            {event.registrationOpen ? (
+              <Unlock className="h-3.5 w-3.5" />
+            ) : (
+              <Lock className="h-3.5 w-3.5" />
+            )}
+            Reg:{' '}
+            {event.registrationOpen
+              ? globalRegBlocked
+                ? 'Open (Global Hold)'
+                : 'OPEN'
+              : 'BLOCKED'}
           </button>
 
           <select
@@ -148,7 +188,12 @@ function EventConfigCard({
             onClick={() => setExpanded((v) => !v)}
             className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-silver hover:text-white"
           >
-            Edit {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            Edit{' '}
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
       </div>
@@ -157,7 +202,9 @@ function EventConfigCard({
         <div className="mt-4 space-y-4 border-t border-white/10 pt-4">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
-              <label className="block text-[11px] text-silver/75">Official Event Name</label>
+              <label className="block text-[11px] text-silver/75">
+                Official Event Name (English)
+              </label>
               <input
                 type="text"
                 value={name}
@@ -166,7 +213,48 @@ function EventConfigCard({
               />
             </div>
             <div>
-              <label className="block text-[11px] text-silver/75">Eligibility Note</label>
+              <label className="block text-[11px] text-gold-soft/90">
+                Event Name in Tamil (தமிழ் பெயர்)
+              </label>
+              <input
+                type="text"
+                value={nameTa}
+                onChange={(e) => setNameTa(e.target.value)}
+                placeholder="எ.கா. தனிப்பாடல் போட்டி"
+                className="mt-1 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2 text-sm text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] text-silver/75">Description (English)</label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-gold-soft/90">
+                Description in Tamil (விளக்கம்)
+              </label>
+              <textarea
+                rows={2}
+                value={descriptionTa}
+                onChange={(e) => setDescriptionTa(e.target.value)}
+                placeholder="போட்டி பற்றிய சிறு விளக்கம்..."
+                className="mt-1 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="block text-[11px] text-silver/75">
+                Eligibility Note (English)
+              </label>
               <input
                 type="text"
                 value={eligibilityNote}
@@ -174,16 +262,18 @@ function EventConfigCard({
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-silver/75">Description</label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-xs text-white"
-            />
+            <div>
+              <label className="block text-[11px] text-gold-soft/90">
+                Eligibility Note in Tamil (தகுதி)
+              </label>
+              <input
+                type="text"
+                value={eligibilityNoteTa}
+                onChange={(e) => setEligibilityNoteTa(e.target.value)}
+                placeholder="எ.கா. அனைவருக்கும் அனுமதி"
+                className="mt-1 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2 text-sm text-white"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -225,9 +315,7 @@ function EventConfigCard({
               <select
                 value={tieBreakRule}
                 onChange={(e) =>
-                  setTieBreakRule(
-                    e.target.value as EventRecord['tieBreakRule']
-                  )
+                  setTieBreakRule(e.target.value as EventRecord['tieBreakRule'])
                 }
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-2.5 py-2 text-xs text-white"
               >
@@ -238,8 +326,8 @@ function EventConfigCard({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-2xl border border-white/10 bg-[#05130f]/75 p-3.5">
-            <div className="flex items-center justify-between">
+          <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#05130f]/75 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gold-soft">
                 Scoring Criteria (v{event.criteriaConfigVersion})
               </span>
@@ -252,53 +340,110 @@ function EventConfigCard({
               </button>
             </div>
             {criteria.map((c, idx) => (
-              <div key={c.id} className="grid grid-cols-12 items-center gap-2">
-                <input
-                  type="text"
-                  value={c.label}
-                  onChange={(e) =>
-                    setCriteria((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
-                    )
-                  }
-                  className="col-span-6 rounded-lg border border-white/12 bg-surface-secondary px-2.5 py-1.5 text-xs text-white"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={c.maxMarks}
-                  onChange={(e) =>
-                    setCriteria((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, maxMarks: Math.max(1, Number(e.target.value) || 1) } : item
+              <div
+                key={c.id}
+                className="space-y-2 rounded-xl border border-white/8 bg-surface-secondary/50 p-2.5"
+              >
+                <div className="grid grid-cols-12 items-center gap-2">
+                  <input
+                    type="text"
+                    value={c.label}
+                    placeholder="Criterion label (English)"
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, label: e.target.value } : item
+                        )
                       )
-                    )
-                  }
-                  title="Max Marks"
-                  className="col-span-2 rounded-lg border border-white/12 bg-surface-secondary px-2 py-1.5 text-center font-mono text-xs text-gold"
-                />
-                <input
-                  type="number"
-                  min={0.1}
-                  step={0.1}
-                  value={c.weight}
-                  onChange={(e) =>
-                    setCriteria((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, weight: Math.max(0.1, Number(e.target.value) || 1) } : item
+                    }
+                    className="col-span-12 rounded-lg border border-white/12 bg-surface-secondary px-2.5 py-1.5 text-xs text-white sm:col-span-5"
+                  />
+                  <input
+                    type="text"
+                    value={c.labelTa || ''}
+                    placeholder="தமிழ் பெயர் (எ.கா. குரல் வளம்)"
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, labelTa: e.target.value } : item
+                        )
                       )
-                    )
-                  }
-                  title="Weight"
-                  className="col-span-3 rounded-lg border border-white/12 bg-surface-secondary px-2 py-1.5 text-center font-mono text-xs text-emerald-300"
-                />
-                <button
-                  type="button"
-                  onClick={() => setCriteria((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 flex justify-center rounded-lg border border-white/10 p-1.5 text-rose-300 hover:bg-rose-950/60"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                    }
+                    className="col-span-10 rounded-lg border border-gold/25 bg-surface-secondary px-2.5 py-1.5 text-xs text-white sm:col-span-6"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCriteria((prev) => prev.filter((_, i) => i !== idx))}
+                    aria-label="Remove criterion"
+                    className="col-span-2 flex justify-center rounded-lg border border-white/10 p-1.5 text-rose-300 hover:bg-rose-950/60 sm:col-span-1"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-12 items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={c.maxMarks}
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? { ...item, maxMarks: Math.max(1, Number(e.target.value) || 1) }
+                            : item
+                        )
+                      )
+                    }
+                    title="Max Marks"
+                    placeholder="Max"
+                    className="col-span-6 rounded-lg border border-white/12 bg-surface-secondary px-2 py-1.5 text-center font-mono text-xs text-gold sm:col-span-2"
+                  />
+                  <input
+                    type="number"
+                    min={0.1}
+                    step={0.1}
+                    value={c.weight}
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? { ...item, weight: Math.max(0.1, Number(e.target.value) || 1) }
+                            : item
+                        )
+                      )
+                    }
+                    title="Weight"
+                    placeholder="Weight"
+                    className="col-span-6 rounded-lg border border-white/12 bg-surface-secondary px-2 py-1.5 text-center font-mono text-xs text-emerald-300 sm:col-span-2"
+                  />
+                  <input
+                    type="text"
+                    value={c.description || ''}
+                    placeholder="Description EN (optional)"
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, description: e.target.value } : item
+                        )
+                      )
+                    }
+                    className="col-span-12 rounded-lg border border-white/10 bg-surface-secondary px-2.5 py-1.5 text-xs text-silver sm:col-span-4"
+                  />
+                  <input
+                    type="text"
+                    value={c.descriptionTa || ''}
+                    placeholder="விளக்கம் தமிழ் (விருப்பமானது)"
+                    onChange={(e) =>
+                      setCriteria((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, descriptionTa: e.target.value } : item
+                        )
+                      )
+                    }
+                    className="col-span-12 rounded-lg border border-gold/20 bg-surface-secondary px-2.5 py-1.5 text-xs text-silver sm:col-span-4"
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -319,10 +464,18 @@ function EventConfigCard({
 }
 
 export function EventsManagerView() {
-  const { events, registrations, systemControls, updateEvent, toggleFunctionStop } = usePlatform();
+  const {
+    events,
+    registrations,
+    systemControls,
+    updateEvent,
+    syncEventsToCloud,
+    toggleFunctionStop,
+  } = usePlatform();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const [blockReason, setBlockReason] = useState('All event registrations are closed.');
+  const [syncingAll, setSyncingAll] = useState(false);
 
   const globalRegBlocked = systemControls.stoppedFunctions.registrations;
 
@@ -346,21 +499,27 @@ export function EventsManagerView() {
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return sortedEvents.filter((ev) => {
       if (filter === 'reg_open' && !ev.registrationOpen) return false;
       if (filter === 'reg_blocked' && ev.registrationOpen) return false;
       if (filter === 'active' && ev.status !== 'active') return false;
       if (filter === 'individual' && ev.participationType !== 'individual') return false;
       if (filter === 'team' && ev.participationType !== 'team') return false;
-      if (!q) return true;
-      return ev.name.toLowerCase().includes(q) || String(ev.eventNumber).includes(q);
+      return eventMatchesSearch(ev, search);
     });
   }, [sortedEvents, search, filter]);
 
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    try {
+      await syncEventsToCloud();
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Global Registration Control (Separate from Individual Event Controls) */}
       <div
         className={`festive-card rounded-3xl p-5 ${
           globalRegBlocked
@@ -377,12 +536,14 @@ export function EventsManagerView() {
                 }`}
               />
               <span className={globalRegBlocked ? 'text-rose-200' : 'text-emerald-300'}>
-                Complete Registration Block: {globalRegBlocked ? 'ACTIVE (ALL CLOSED)' : 'OFF (OPEN PER EVENT)'}
+                Complete Registration Block:{' '}
+                {globalRegBlocked ? 'ACTIVE (ALL CLOSED)' : 'OFF (OPEN PER EVENT)'}
               </span>
             </div>
             <p className="mt-1 text-xs text-silver/80">
               Use the global switch to close <strong>all 23 events</strong> at once. Use the{' '}
-              <strong>Reg: OPEN / BLOCKED</strong> button on each event card below to block one event while it runs.
+              <strong>Reg: OPEN / BLOCKED</strong> button on each card below to lock one event
+              while it runs.
             </p>
           </div>
 
@@ -393,7 +554,7 @@ export function EventsManagerView() {
                 value={blockReason}
                 onChange={(e) => setBlockReason(e.target.value)}
                 placeholder="Reason shown to participants"
-                className="w-60 rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-xs text-white"
+                className="w-56 rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-xs text-white"
               />
             )}
             <button
@@ -402,7 +563,9 @@ export function EventsManagerView() {
                 toggleFunctionStop(
                   'registrations',
                   !globalRegBlocked,
-                  globalRegBlocked ? 'Reopened all registrations' : blockReason.trim() || 'Closed by Admin'
+                  globalRegBlocked
+                    ? 'Reopened all registrations'
+                    : blockReason.trim() || 'Closed by Admin'
                 )
               }
               className={`flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow transition ${
@@ -414,11 +577,24 @@ export function EventsManagerView() {
               {globalRegBlocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
               {globalRegBlocked ? 'Reopen All Registrations' : 'Block All Registrations'}
             </button>
+
+            <button
+              type="button"
+              disabled={syncingAll}
+              onClick={() => void handleSyncAll()}
+              className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/15 px-4 py-2.5 text-xs font-bold text-gold-soft transition hover:bg-gold/25 disabled:opacity-55"
+            >
+              {syncingAll ? (
+                <RefreshCw className="h-4 w-4 animate-spin" />
+              ) : (
+                <Database className="h-4 w-4" />
+              )}
+              {syncingAll ? 'Syncing...' : 'Sync 23 Events to Firestore'}
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Header & Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-gold">
           <Calendar className="h-5 w-5" />
@@ -434,7 +610,7 @@ export function EventsManagerView() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search event..."
+              placeholder="Search EN / தமிழ்..."
               className="w-44 rounded-xl border border-white/12 bg-surface-secondary py-2 pl-8 pr-3 text-xs text-white"
             />
           </div>

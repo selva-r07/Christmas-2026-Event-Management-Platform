@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
+import { formatEventName } from '../utils/i18n';
 
 type AttFilter = 'all' | 'present' | 'absent' | 'unmarked' | 'removed';
 
@@ -21,6 +22,7 @@ export function RegistrationsView() {
     events,
     registrations,
     systemControls,
+    language,
     reviewRegistration,
     markParticipantAttendance,
     updateEvent,
@@ -70,23 +72,27 @@ export function RegistrationsView() {
         if (attFilter !== 'all' && st !== attFilter) return false;
       }
       if (!q) return true;
+      const evt = events.find((e) => e.id === r.eventId);
       return (
         r.referenceId.toLowerCase().includes(q) ||
         r.participantName.toLowerCase().includes(q) ||
         (r.teamName || '').toLowerCase().includes(q) ||
         r.participantEmail.toLowerCase().includes(q) ||
-        r.phone.toLowerCase().includes(q)
+        r.phone.toLowerCase().includes(q) ||
+        (evt?.name || r.eventName || '').toLowerCase().includes(q) ||
+        (evt?.nameTa || r.eventNameTa || '').toLowerCase().includes(q)
       );
     });
-  }, [registrations, eventFilter, attFilter, search]);
+  }, [registrations, events, eventFilter, attFilter, search]);
 
   const exportExcel = () => {
     const rows = filtered.map((r) => {
       const evt = events.find((e) => e.id === r.eventId);
       return {
         ReceiptID: r.referenceId,
-        EventNumber: evt?.eventNumber ?? '',
-        EventName: evt?.name ?? r.eventId,
+        EventNumber: evt?.eventNumber ?? r.eventNumber ?? '',
+        EventName: evt?.name ?? r.eventName ?? r.eventId,
+        EventNameTa: evt?.nameTa ?? r.eventNameTa ?? '',
         Type: r.participationType,
         TeamName: r.teamName || '',
         ParticipantName: r.participantName,
@@ -100,13 +106,15 @@ export function RegistrationsView() {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
-    XLSX.writeFile(wb, `christmas2026_registrations_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(
+      wb,
+      `christmas2026_registrations_${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
     showToast(`Exported ${rows.length} registration(s) to Excel.`, 'success');
   };
 
   return (
     <div className="space-y-6">
-      {/* Global + Per-Event Quick Block Controls */}
       <div className="festive-card festive-gold-border space-y-4 rounded-3xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-gold">
@@ -123,7 +131,9 @@ export function RegistrationsView() {
                 toggleFunctionStop(
                   'registrations',
                   !globalRegBlocked,
-                  globalRegBlocked ? 'Reopened all registrations' : 'All registrations closed by Admin'
+                  globalRegBlocked
+                    ? 'Reopened all registrations'
+                    : 'All registrations closed by Admin'
                 )
               }
               className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition ${
@@ -132,7 +142,11 @@ export function RegistrationsView() {
                   : 'bg-rose-600 hover:bg-rose-500'
               }`}
             >
-              {globalRegBlocked ? <Unlock className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
+              {globalRegBlocked ? (
+                <Unlock className="h-3.5 w-3.5" />
+              ) : (
+                <Ban className="h-3.5 w-3.5" />
+              )}
               {globalRegBlocked ? 'Reopen All Registrations' : 'Block All Registrations'}
             </button>
 
@@ -146,7 +160,6 @@ export function RegistrationsView() {
           </div>
         </div>
 
-        {/* One-tap Event-wise Registration Block Strip */}
         <div>
           <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-silver/65">
             Quick Event-Wise Registration Lock (tap an event to toggle Open / Blocked)
@@ -163,14 +176,20 @@ export function RegistrationsView() {
                     updatedAtIso: new Date().toISOString(),
                   })
                 }
-                title={`${ev.name} — Click to ${ev.registrationOpen ? 'Block' : 'Open'} Registration`}
+                title={`${formatEventName(ev, language)} - Click to ${
+                  ev.registrationOpen ? 'Block' : 'Open'
+                } Registration`}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 font-mono text-[11px] font-bold transition ${
                   ev.registrationOpen
                     ? 'border-emerald-500/35 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/70'
                     : 'border-rose-500/40 bg-rose-950/65 text-rose-300 hover:bg-rose-900/70'
                 }`}
               >
-                {ev.registrationOpen ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                {ev.registrationOpen ? (
+                  <Unlock className="h-3 w-3" />
+                ) : (
+                  <Lock className="h-3 w-3" />
+                )}
                 E{String(ev.eventNumber).padStart(2, '0')}
               </button>
             ))}
@@ -178,27 +197,33 @@ export function RegistrationsView() {
         </div>
       </div>
 
-      {/* Live Stats Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="festive-card rounded-2xl p-4">
           <div className="text-[10px] uppercase tracking-wider text-silver/65">Registered</div>
-          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-white">{stats.total}</div>
+          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-white">
+            {stats.total}
+          </div>
         </div>
         <div className="festive-card rounded-2xl p-4">
           <div className="text-[10px] uppercase tracking-wider text-silver/65">Present</div>
-          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-emerald-400">{stats.present}</div>
+          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-emerald-400">
+            {stats.present}
+          </div>
         </div>
         <div className="festive-card rounded-2xl p-4">
           <div className="text-[10px] uppercase tracking-wider text-silver/65">Absent</div>
-          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-rose-400">{stats.absent}</div>
+          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-rose-400">
+            {stats.absent}
+          </div>
         </div>
         <div className="festive-card rounded-2xl p-4">
           <div className="text-[10px] uppercase tracking-wider text-silver/65">Unmarked</div>
-          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-gold">{stats.unmarked}</div>
+          <div className="tabular-nums mt-1 font-mono text-2xl font-bold text-gold">
+            {stats.unmarked}
+          </div>
         </div>
       </div>
 
-      {/* Search & Filters */}
       <div className="festive-card flex flex-wrap items-center gap-2.5 rounded-2xl p-4">
         <div className="relative min-w-[210px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-silver/50" />
@@ -206,7 +231,7 @@ export function RegistrationsView() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Receipt ID, name, team, email, phone..."
+            placeholder="Search ID, name, team, email, phone, EN/தமிழ்..."
             className="w-full rounded-xl border border-white/12 bg-surface-secondary py-2 pl-8 pr-3 text-xs text-white"
           />
         </div>
@@ -214,12 +239,12 @@ export function RegistrationsView() {
         <select
           value={eventFilter}
           onChange={(e) => setEventFilter(e.target.value)}
-          className="rounded-xl border border-white/12 bg-surface-secondary px-3 py-2 text-xs text-white"
+          className="max-w-xs rounded-xl border border-white/12 bg-surface-secondary px-3 py-2 text-xs text-white"
         >
           <option value="all">All 23 Events</option>
           {sortedEvents.map((ev) => (
             <option key={ev.id} value={ev.id}>
-              #{String(ev.eventNumber).padStart(2, '0')} {ev.name}
+              #{String(ev.eventNumber).padStart(2, '0')} {formatEventName(ev, language)}
             </option>
           ))}
         </select>
@@ -240,7 +265,6 @@ export function RegistrationsView() {
         ))}
       </div>
 
-      {/* Registrations List (Zero Pending status / Zero Approval workflow) */}
       <div className="space-y-2.5">
         {filtered.length === 0 ? (
           <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
@@ -251,6 +275,13 @@ export function RegistrationsView() {
             const evt = events.find((e) => e.id === reg.eventId);
             const isRemoved = reg.status === 'rejected';
             const st = reg.attendanceStatus || 'unmarked';
+            const eventTitle = evt
+              ? formatEventName(evt, language)
+              : formatEventName(
+                  { name: reg.eventName || reg.eventId, nameTa: reg.eventNameTa },
+                  language
+                );
+            const numLabel = String(evt?.eventNumber ?? reg.eventNumber ?? '').padStart(2, '0');
             return (
               <div
                 key={reg.id}
@@ -261,8 +292,8 @@ export function RegistrationsView() {
                 <div className="min-w-[220px] flex-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     <span className="font-bold text-gold">{reg.referenceId}</span>
-                    <span className="text-silver/70">
-                      #{String(evt?.eventNumber ?? '').padStart(2, '0')} {evt?.name || reg.eventId}
+                    <span className="text-silver/75">
+                      #{numLabel} {eventTitle}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-sans text-[10px] font-bold uppercase ${
@@ -271,13 +302,19 @@ export function RegistrationsView() {
                           : 'bg-emerald-950 text-emerald-300'
                       }`}
                     >
-                      {isRemoved ? <Ban className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                      {isRemoved ? (
+                        <Ban className="h-3 w-3" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
                       {isRemoved ? 'Removed' : 'Registered'}
                     </span>
                   </div>
 
                   <div className="mt-1 text-sm font-bold text-white">
-                    {reg.teamName ? `${reg.teamName} (Lead: ${reg.participantName})` : reg.participantName}
+                    {reg.teamName
+                      ? `${reg.teamName} (Lead: ${reg.participantName})`
+                      : reg.participantName}
                   </div>
                   <div className="text-[11px] text-silver/70">
                     {reg.participantEmail} · {reg.phone}

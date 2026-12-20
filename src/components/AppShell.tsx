@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { AdminTabId } from '../types/christmas';
+import { LANG_OPTIONS } from '../utils/i18n';
 
 const ADMIN_NAV: { id: AdminTabId; label: string; icon: typeof Activity }[] = [
   { id: 'monitoring', label: 'Live Monitoring', icon: Activity },
@@ -31,6 +32,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     adminTab,
     setAdminTab,
     setProjectorMode,
+    language,
+    setLanguage,
     logout,
     systemControls,
     effectiveOnline,
@@ -60,6 +63,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {/* Language switcher (desktop inline) */}
+            <div
+              className="hidden items-center rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5 md:flex"
+              role="group"
+              aria-label="Language"
+            >
+              {LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLanguage(opt.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    language === opt.id
+                      ? 'bg-gold text-[#04100c]'
+                      : 'text-silver/75 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold sm:inline-flex ${
                 !effectiveOnline
@@ -107,6 +132,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
             </button>
+          </div>
+        </div>
+
+        {/* Compact language strip on mobile */}
+        <div className="flex items-center justify-end px-4 pb-2 md:hidden">
+          <div
+            className="flex items-center rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5"
+            role="group"
+            aria-label="Language"
+          >
+            {LANG_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLanguage(opt.id)}
+                className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${
+                  language === opt.id
+                    ? 'bg-gold text-[#04100c]'
+                    : 'text-silver/75 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 

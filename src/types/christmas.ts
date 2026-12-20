@@ -1,4 +1,5 @@
 export type UserRole = 'public' | 'participant' | 'judge' | 'admin';
+export type AppLanguage = 'en' | 'ta' | 'both';
 
 export type JudgeSlotId = string;
 export const JUDGE_SLOT_IDS: readonly JudgeSlotId[] = ['j1', 'j2', 'j3'] as const;
@@ -21,21 +22,26 @@ export type AdminTabId =
 export interface ScoringCriterion {
   id: string;
   label: string;
+  labelTa?: string;
   maxMarks: number;
   weight: number;
   description?: string;
+  descriptionTa?: string;
 }
 
 export interface EventRecord {
   id: string;
   eventNumber: number;
   name: string;
+  nameTa?: string;
   description: string;
+  descriptionTa?: string;
   isOfficialNameConfirmed: boolean;
   participationType: ParticipationType;
   maxTeamSize: number;
   capacity: number | null;
   eligibilityNote: string;
+  eligibilityNoteTa?: string;
   registrationOpen: boolean;
   status: EventLifecycleStatus;
   criteriaConfigVersion: number;
@@ -53,11 +59,13 @@ export interface ParticipantRegistration {
   id: string;
   referenceId: string;
   eventId: string;
+  eventNumber?: number;
+  eventName?: string;
+  eventNameTa?: string;
   participantUid: string;
   participantName: string;
   participantEmail: string;
   phone: string;
-  gender?: 'male' | 'female';
   participationType: ParticipationType;
   teamName?: string;
   teamMembers?: TeamMember[];
@@ -88,7 +96,11 @@ export interface JudgeEvaluation {
   id: string;
   idempotencyKey: string;
   eventId: string;
+  eventNumber?: number;
+  eventName?: string;
+  eventNameTa?: string;
   registrationId: string;
+  referenceId?: string;
   judgeId: JudgeSlotId;
   judgeEmail: string;
   judgeName: string;
@@ -139,6 +151,7 @@ export type AuditAction =
   | 'auth_login'
   | 'auth_logout'
   | 'event_update'
+  | 'events_seed'
   | 'registration_create'
   | 'registration_approve'
   | 'registration_reject'
@@ -187,23 +200,12 @@ export interface SessionUser {
   email: string;
   role: UserRole;
   judgeSlotId?: JudgeSlotId;
-  sessionVersion?: number;
 }
 
 export interface ToastMessage {
   id: number;
   tone: 'success' | 'warning' | 'info';
   message: string;
-}
-
-export interface RegistrationNotice {
-  open: boolean;
-  kind: 'success' | 'blocked' | 'duplicate' | 'error';
-  title: string;
-  message: string;
-  eventName?: string;
-  referenceId?: string;
-  participantName?: string;
 }
 
 export type GenderCategory = 'boys' | 'girls' | 'open';

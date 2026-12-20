@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query, setDoc, writeBatch } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   INITIAL_SYSTEM_CONTROLS,
@@ -11,6 +11,7 @@ import {
 import type {
   AdminTabId,
   Announcement,
+  AppLanguage,
   AttendanceStatus,
   AuditAction,
   AuditLogEntry,
@@ -33,6 +34,7 @@ import { computeEventRankings, computeWeightedTotal } from '../utils/scoring';
 const STORAGE_KEY = 'christmas_2026_platform_state_v3';
 const SESSION_KEY = 'christmas_2026_active_session_v3';
 const SESSION_VER_KEY = 'christmas_2026_judge_session_ver_v3';
+const LANG_KEY = 'christmas_2026_lang_v1';
 
 export function getJudgeUserId(judge: Pick<JudgeProfile, 'id' | 'userId'>): string {
   return (judge.userId?.trim() || judge.id).toUpperCase();
@@ -125,6 +127,16 @@ function loadSavedSession(): SessionUser | null {
   return null;
 }
 
+function loadSavedLanguage(): AppLanguage {
+  try {
+    const raw = localStorage.getItem(LANG_KEY);
+    if (raw === 'en' || raw === 'ta' || raw === 'both') return raw;
+  } catch {
+    // ignore
+  }
+  return 'both';
+}
+
 interface PlatformContextValue {
   session: SessionUser | null;
   activeRole: UserRole;
@@ -132,6 +144,9 @@ interface PlatformContextValue {
   setAdminTab: (tab: AdminTabId) => void;
   projectorMode: boolean;
   setProjectorMode: (on: boolean) => void;
+
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
 
   isOnline: boolean;
   simulateOffline: boolean;
@@ -165,6 +180,7 @@ interface PlatformContextValue {
   logout: () => Promise<void>;
 
   updateEvent: (event: EventRecord) => void;
+  syncEventsToCloud: (overrideList?: EventRecord[]) => Promise<void>;
   createRegistration: (input: {
     eventId: string;
     participantName: string;
@@ -207,6 +223,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(() => loadInitialState());
   const [evaluations, setEvaluations] = useState<JudgeEvaluation[]>([]);
   const [session, setSession] = useState<SessionUser | null>(() => loadSavedSession());
+  const [language, setLanguageState] = useState<AppLanguage>(() => loadSavedLanguage());
   const [adminTab, setAdminTab] = useState<AdminTabId>('monitoring');
   const [projectorMode, setProjectorMode] = useState<boolean>(() => {
     try {
@@ -228,6 +245,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const evaluationsRef = useRef(evaluations);
   const syncInFlightRef = useRef(false);
   const retryDelayRef = useRef(5000);
+  const legacyEventsRef = useRef<EventRecord[]>([]);
+  const atomicEventsRef = useRef<EventRecord[]>([]);
   const legacyRegsRef = useRef<ParticipantRegistration[]>([]);
   const atomicRegsRef = useRef<ParticipantRegistration[]>([]);
 
@@ -236,6 +255,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
   const effectiveOnline = isOnline && !simulateOffline;
   const activeRole: UserRole = session?.role ?? 'public';
+
+  const setLanguage = useCallback((next: AppLanguage) => {
+    setLanguageState(next);
+    try {
+      localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const pendingSyncCount = useMemo(
     () =>
@@ -322,8 +350,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [session, showToast, state.judges]);
 
+  // Core Firestore real-time listeners (reads events/{eventId} + legacy fallback)
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
+
+    const mergeEvents = () => {
+      if (legacyEventsRef.current.length === 0 && atomicEventsRef.current.length === 0) return;
+      const map = new Map<string, EventRecord>();
+      for (const e of legacyEventsRef.current) map.set(e.id, e);
+      for (const e of atomicEventsRef.current) map.set(e.id, e);
+      const list = Array.from(map.values()).sort((a, b) => a.eventNumber - b.eventNumber);
+      setState((prev) => ({ ...prev, events: list }));
+    };
 
     const mergeRegistrations = () => {
       const map = new Map<string, ParticipantRegistration>();
@@ -335,13 +373,24 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({ ...prev, registrations: list }));
     };
 
-    const unsubEvents = onSnapshot(
+    const unsubLegacyEvents = onSnapshot(
       doc(db, 'platform_config', 'events'),
       (snap) => {
         const data = snap.data() as { list?: EventRecord[] } | undefined;
         if (Array.isArray(data?.list) && data.list.length > 0) {
-          setState((prev) => ({ ...prev, events: data.list! }));
+          legacyEventsRef.current = data.list;
+          mergeEvents();
         }
+      },
+      () => undefined
+    );
+
+    const unsubAtomicEvents = onSnapshot(
+      collection(db, 'events'),
+      (snap) => {
+        if (snap.empty) return;
+        atomicEventsRef.current = snap.docs.map((d) => d.data() as EventRecord);
+        mergeEvents();
       },
       () => undefined
     );
@@ -434,7 +483,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
-      unsubEvents();
+      unsubLegacyEvents();
+      unsubAtomicEvents();
       unsubJudges();
       unsubLegacyRegs();
       unsubAtomicRegs();
@@ -444,6 +494,30 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       unsubEvaluations();
     };
   }, []);
+
+  // Admin-only live audit_logs listener (keeps JSON backup & Audit view complete across devices)
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db || activeRole !== 'admin') return;
+    const q = query(collection(db, 'audit_logs'), orderBy('timestampIso', 'desc'), limit(500));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const remoteLogs = snap.docs.map((d) => d.data() as AuditLogEntry);
+        if (remoteLogs.length === 0) return;
+        setState((prev) => {
+          const map = new Map<string, AuditLogEntry>();
+          for (const item of prev.auditLogs) map.set(item.id, item);
+          for (const item of remoteLogs) map.set(item.id, item);
+          const merged = Array.from(map.values())
+            .sort((a, b) => (Date.parse(b.timestampIso) || 0) - (Date.parse(a.timestampIso) || 0))
+            .slice(0, 500);
+          return { ...prev, auditLogs: merged };
+        });
+      },
+      () => undefined
+    );
+    return () => unsub();
+  }, [activeRole]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -652,23 +726,68 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const updateEvent = useCallback(
     (updated: EventRecord) => {
       if (activeRole !== 'admin') return;
-      const nextEvents = stateRef.current.events.map((e) =>
-        e.id === updated.id ? { ...updated, updatedAtIso: new Date().toISOString() } : e
-      );
-      setState((prev) => ({ ...prev, events: nextEvents }));
+      const savedEvent: EventRecord = {
+        ...updated,
+        updatedAtIso: new Date().toISOString(),
+      };
+      atomicEventsRef.current = [
+        savedEvent,
+        ...atomicEventsRef.current.filter((e) => e.id !== savedEvent.id),
+      ].sort((a, b) => a.eventNumber - b.eventNumber);
+
+      setState((prev) => ({
+        ...prev,
+        events: prev.events
+          .map((e) => (e.id === savedEvent.id ? savedEvent : e))
+          .sort((a, b) => a.eventNumber - b.eventNumber),
+      }));
+
       if (isFirebaseConfigured && db) {
         try {
-          void setDoc(
-            doc(db, 'platform_config', 'events'),
-            cleanForFirestore({ list: nextEvents }),
-            { merge: true }
-          ).catch(() => showToast('Saved locally. Cloud sync failed - check connection.', 'warning'));
+          void setDoc(doc(db, 'events', savedEvent.id), cleanForFirestore(savedEvent)).catch(() =>
+            showToast('Saved locally. Cloud sync failed - check connection.', 'warning')
+          );
         } catch {
           showToast('Saved locally. Cloud sync failed - check connection.', 'warning');
         }
       }
-      appendAudit('event_update', updated.id, `Updated ${updated.name}`);
-      showToast(`Saved Event #${updated.eventNumber}`, 'success');
+      appendAudit('event_update', savedEvent.id, `Updated #${savedEvent.eventNumber} ${savedEvent.name}`);
+      showToast(`Saved Event #${savedEvent.eventNumber}`, 'success');
+    },
+    [activeRole, appendAudit, showToast]
+  );
+
+  // Batch-seed all 23 events as separate Firestore documents under events/{eventId}
+  const syncEventsToCloud = useCallback(
+    async (overrideList?: EventRecord[]) => {
+      if (activeRole !== 'admin') return;
+      const source = (overrideList || stateRef.current.events).map((e) => ({
+        ...e,
+        updatedAtIso: new Date().toISOString(),
+      }));
+      const sorted = [...source].sort((a, b) => a.eventNumber - b.eventNumber);
+      atomicEventsRef.current = sorted;
+      setState((prev) => ({ ...prev, events: sorted }));
+
+      if (!isFirebaseConfigured || !db) {
+        showToast('Saved locally. Configure Firebase to sync events to cloud.', 'warning');
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        for (const ev of sorted) {
+          batch.set(doc(db, 'events', ev.id), cleanForFirestore(ev));
+        }
+        await batch.commit();
+        appendAudit('events_seed', 'events', `Synced ${sorted.length} separate event docs`);
+        showToast(`Synced all ${sorted.length} events separately to Firestore events/`, 'success');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? `Cloud sync failed: ${err.message}` : 'Cloud sync failed.',
+          'warning'
+        );
+      }
     },
     [activeRole, appendAudit, showToast]
   );
@@ -719,6 +838,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         referenceId: generateRegistrationRef(event.eventNumber),
         eventId: event.id,
+        eventNumber: event.eventNumber,
+        eventName: event.name,
+        ...(event.nameTa ? { eventNameTa: event.nameTa } : {}),
         participantUid: session?.uid || `user_${cleanEmail}`,
         participantName: input.participantName.trim(),
         participantEmail: cleanEmail,
@@ -750,7 +872,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       appendAudit(
         'registration_create',
         reg.referenceId,
-        `Direct auto-approved registration for ${event.id}`
+        `Event #${event.eventNumber} ${event.name}`
       );
       showToast(`Registered instantly! Attendance ID: ${reg.referenceId}`, 'success');
       return reg;
@@ -986,6 +1108,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const reg = current.registrations.find((r) => r.id === input.registrationId);
       const { totalScore, maxPossibleScore } = computeWeightedTotal(event.criteria, input.scores);
       const nowIso = new Date().toISOString();
 
@@ -993,7 +1116,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         id: evalId,
         idempotencyKey: existing?.idempotencyKey || generateIdempotencyKey(),
         eventId: event.id,
+        eventNumber: event.eventNumber,
+        eventName: event.name,
+        ...(event.nameTa ? { eventNameTa: event.nameTa } : {}),
         registrationId: input.registrationId,
+        ...(reg?.referenceId ? { referenceId: reg.referenceId } : {}),
         judgeId: judge.id,
         judgeEmail: judge.email,
         judgeName: judge.name,
@@ -1402,6 +1529,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setAdminTab,
         projectorMode,
         setProjectorMode,
+        language,
+        setLanguage,
         isOnline,
         simulateOffline,
         setSimulateOffline,
@@ -1424,6 +1553,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         logout,
         updateEvent,
+        syncEventsToCloud,
         createRegistration,
         reviewRegistration,
         markParticipantAttendance,

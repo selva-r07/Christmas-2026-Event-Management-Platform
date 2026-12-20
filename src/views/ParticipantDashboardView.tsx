@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { EventRecord, TeamMember } from '../types/christmas';
+import { eventMatchesSearch, formatEligibilityNote, formatEventName } from '../utils/i18n';
 
 interface RegistrationPopup {
   kind: 'success' | 'blocked' | 'already' | 'error';
@@ -36,6 +37,7 @@ export function ParticipantDashboardView() {
     results,
     announcements,
     systemControls,
+    language,
     createRegistration,
     showToast,
   } = usePlatform();
@@ -93,16 +95,10 @@ export function ParticipantDashboardView() {
     return map;
   }, [registrations]);
 
-  const filteredEvents = useMemo(() => {
-    const q = eventSearch.trim().toLowerCase();
-    if (!q) return sortedEvents;
-    return sortedEvents.filter(
-      (e) =>
-        e.name.toLowerCase().includes(q) ||
-        e.description.toLowerCase().includes(q) ||
-        String(e.eventNumber).includes(q)
-    );
-  }, [sortedEvents, eventSearch]);
+  const filteredEvents = useMemo(
+    () => sortedEvents.filter((e) => eventMatchesSearch(e, eventSearch)),
+    [sortedEvents, eventSearch]
+  );
 
   const selectedCount = selectedEvent ? eventCounts.get(selectedEvent.id) || 0 : 0;
   const selectedIsFull =
@@ -161,13 +157,14 @@ export function ParticipantDashboardView() {
     if (!selectedEvent) return;
 
     const paddedNum = String(selectedEvent.eventNumber).padStart(2, '0');
+    const eventTitle = formatEventName(selectedEvent, language);
 
     if (globalRegBlocked) {
       setPopup({
         kind: 'blocked',
         title: 'Registrations Stopped',
         message: globalBlockReason,
-        eventName: `#${paddedNum} ${selectedEvent.name}`,
+        eventName: `#${paddedNum} ${eventTitle}`,
       });
       return;
     }
@@ -176,8 +173,8 @@ export function ParticipantDashboardView() {
       setPopup({
         kind: 'blocked',
         title: 'Event Registration Closed',
-        message: `Registration for Event #${paddedNum} (${selectedEvent.name}) has been blocked/closed by the Admin.`,
-        eventName: selectedEvent.name,
+        message: `Registration for Event #${paddedNum} (${eventTitle}) has been blocked/closed by the Admin.`,
+        eventName: eventTitle,
       });
       return;
     }
@@ -187,7 +184,7 @@ export function ParticipantDashboardView() {
         kind: 'blocked',
         title: 'Event Capacity Reached',
         message: `This event has reached its limit of ${selectedEvent.capacity} registrations.`,
-        eventName: selectedEvent.name,
+        eventName: eventTitle,
       });
       return;
     }
@@ -226,7 +223,7 @@ export function ParticipantDashboardView() {
         title: 'Already Registered',
         message:
           'You are already directly registered for this event. Keep your Receipt ID ready for attendance.',
-        eventName: selectedEvent.name,
+        eventName: eventTitle,
         referenceId: duplicate.referenceId,
         entryLabel: duplicate.teamName || duplicate.participantName,
       });
@@ -261,7 +258,7 @@ export function ParticipantDashboardView() {
         title: 'Not Registered',
         message:
           'Registration could not be completed. Please verify the event is still open and try again.',
-        eventName: selectedEvent.name,
+        eventName: eventTitle,
       });
       return;
     }
@@ -271,7 +268,7 @@ export function ParticipantDashboardView() {
       title: 'Registered Successfully!',
       message: 'No admin or judge approval is required. Show this ID during event attendance.',
       referenceId: created.referenceId,
-      eventName: `#${paddedNum} ${selectedEvent.name}`,
+      eventName: `#${paddedNum} ${eventTitle}`,
       entryLabel: created.teamName || created.participantName,
     });
 
@@ -380,7 +377,7 @@ export function ParticipantDashboardView() {
                 setSelectedEventId(e.target.value);
                 setTeamMembers([]);
               }}
-              className="mt-1.5 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2.5 text-sm text-white"
+              className="mt-1.5 w-full rounded-xl border border-gold/25 bg-surface-secondary px-3 py-2.5 text-sm leading-snug text-white"
             >
               {sortedEvents.map((ev) => {
                 const c = eventCounts.get(ev.id) || 0;
@@ -391,9 +388,10 @@ export function ParticipantDashboardView() {
                 else if (full) tag = ' [FULL]';
                 else if (registeredEventIds.has(ev.id)) tag = ' [REGISTERED]';
                 const num = String(ev.eventNumber).padStart(2, '0');
+                const label = formatEventName(ev, language);
                 return (
                   <option key={ev.id} value={ev.id}>
-                    #{num} {ev.name} ({ev.participationType}){tag}
+                    #{num} {label} ({ev.participationType}){tag}
                   </option>
                 );
               })}
@@ -412,7 +410,9 @@ export function ParticipantDashboardView() {
                   </span>
                 )}
                 {selectedEvent.eligibilityNote && (
-                  <p className="mt-1 text-text-secondary">{selectedEvent.eligibilityNote}</p>
+                  <p className="mt-1 leading-relaxed text-text-secondary">
+                    {formatEligibilityNote(selectedEvent, language)}
+                  </p>
                 )}
               </div>
             )}
@@ -561,13 +561,13 @@ export function ParticipantDashboardView() {
             <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
               <Calendar className="h-4.5 w-4.5" /> Live Events Availability
             </h3>
-            <div className="relative w-full sm:w-52">
+            <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-silver/50" />
               <input
                 type="text"
                 value={eventSearch}
                 onChange={(e) => setEventSearch(e.target.value)}
-                placeholder="Search event..."
+                placeholder="Search EN / தமிழ்..."
                 className="w-full rounded-xl border border-white/12 bg-surface-secondary py-2 pl-8 pr-3 text-xs text-white"
               />
             </div>
@@ -617,7 +617,9 @@ export function ParticipantDashboardView() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-1.5 truncate text-xs font-semibold text-white">{ev.name}</div>
+                  <div className="mt-1.5 text-xs font-semibold leading-snug text-white">
+                    {formatEventName(ev, language)}
+                  </div>
                   <div className="mt-1 flex items-center justify-between text-[10px] text-silver/65">
                     <span>Event: {ev.status.replace('_', ' ').toUpperCase()}</span>
                     {ev.capacity !== null && (
@@ -652,6 +654,13 @@ export function ParticipantDashboardView() {
             {myRegistrations.map((reg) => {
               const evt = events.find((e) => e.id === reg.eventId);
               const isRemoved = reg.status === 'rejected';
+              const displayEvent = evt
+                ? formatEventName(evt, language)
+                : formatEventName(
+                    { name: reg.eventName || reg.eventId, nameTa: reg.eventNameTa },
+                    language
+                  );
+              const numLabel = String(evt?.eventNumber ?? reg.eventNumber ?? '').padStart(2, '0');
               return (
                 <div
                   key={reg.id}
@@ -663,21 +672,25 @@ export function ParticipantDashboardView() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-mono text-xs font-bold text-gold">
-                        EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')} | {evt?.name || reg.eventId}
+                      <div className="font-mono text-xs font-bold leading-snug text-gold">
+                        EVENT #{numLabel} | {displayEvent}
                       </div>
                       <div className="mt-1 text-base font-bold text-white">
                         {reg.teamName || reg.participantName}
                       </div>
                     </div>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
                         isRemoved
                           ? 'bg-rose-950 text-rose-300'
                           : 'bg-emerald-950 text-emerald-300'
                       }`}
                     >
-                      {isRemoved ? <Ban className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                      {isRemoved ? (
+                        <Ban className="h-3 w-3" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3" />
+                      )}
                       {isRemoved ? 'Removed' : 'Registered'}
                     </span>
                   </div>
@@ -748,6 +761,7 @@ export function ParticipantDashboardView() {
           <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {publishedResults.map((res) => {
               const evt = events.find((e) => e.id === res.eventId);
+              const title = evt ? formatEventName(evt, language) : res.eventId;
               return (
                 <div
                   key={res.eventId}
@@ -756,8 +770,8 @@ export function ParticipantDashboardView() {
                   <div className="font-mono text-[10px] font-bold text-gold">
                     EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')}
                   </div>
-                  <div className="mt-0.5 font-display text-base font-bold text-white">
-                    {evt?.name}
+                  <div className="mt-0.5 font-display text-base font-bold leading-snug text-white">
+                    {title}
                   </div>
                   <div className="mt-2.5 space-y-1.5">
                     {res.rankings.slice(0, 3).map((r) => (
@@ -828,7 +842,9 @@ export function ParticipantDashboardView() {
 
             <h4 className="mt-4 font-display text-xl font-bold text-white">{popup.title}</h4>
             {popup.eventName && (
-              <p className="mt-1 font-mono text-xs font-semibold text-gold">{popup.eventName}</p>
+              <p className="mt-1 font-mono text-xs font-semibold leading-snug text-gold">
+                {popup.eventName}
+              </p>
             )}
             <p className="mt-2 text-xs leading-relaxed text-silver/85">{popup.message}</p>
 

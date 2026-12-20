@@ -25,8 +25,8 @@
   --color-warning: #f59e0b;
   --color-danger: #f43f5e;
 
-  --font-display: "Cinzel", Georgia, serif;
-  --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Cinzel", "Noto Sans Tamil", Georgia, serif;
+  --font-body: "Inter", "Noto Sans Tamil", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
@@ -49,6 +49,7 @@
     font-family: var(--font-body);
     min-height: 100vh;
     overflow-x: hidden;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   /* Subtle editorial grain overlay */
@@ -68,6 +69,12 @@
   input,
   textarea {
     outline-color: rgba(226, 190, 90, 0.55);
+  }
+
+  select option {
+    background-color: #0c1f1a;
+    color: #f4f7f5;
+    font-family: var(--font-body);
   }
 
   ::-webkit-scrollbar {
