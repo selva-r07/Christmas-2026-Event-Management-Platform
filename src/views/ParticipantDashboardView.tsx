@@ -18,7 +18,15 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import type { EventRecord, TeamMember } from '../types/christmas';
-import { eventMatchesSearch, formatEligibilityNote, formatEventName } from '../utils/i18n';
+import {
+  eventMatchesSearch,
+  formatEligibilityNote,
+  formatEventName,
+  getAttendanceLabel,
+  getModeLabel,
+  getParticipantUiText,
+  getStatusLabel,
+} from '../utils/i18n';
 
 interface RegistrationPopup {
   kind: 'success' | 'blocked' | 'already' | 'error';
@@ -42,6 +50,8 @@ export function ParticipantDashboardView() {
     showToast,
   } = usePlatform();
 
+  const t = getParticipantUiText(language);
+
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.eventNumber - b.eventNumber),
     [events]
@@ -60,9 +70,8 @@ export function ParticipantDashboardView() {
     systemControls.fullPlatformPause || systemControls.stoppedFunctions.registrations;
 
   const globalBlockReason = systemControls.fullPlatformPause
-    ? systemControls.pauseReason || 'Platform temporarily paused by Admin.'
-    : systemControls.functionStopReasons.registrations ||
-      'All registrations are currently closed by Admin.';
+    ? systemControls.pauseReason || t.defaultPauseReason
+    : systemControls.functionStopReasons.registrations || t.defaultRegClosedReason;
 
   const selectedEvent: EventRecord | undefined =
     sortedEvents.find((e) => e.id === selectedEventId) || sortedEvents[0];
@@ -162,7 +171,7 @@ export function ParticipantDashboardView() {
     if (globalRegBlocked) {
       setPopup({
         kind: 'blocked',
-        title: 'Registrations Stopped',
+        title: t.popupStoppedTitle,
         message: globalBlockReason,
         eventName: `#${paddedNum} ${eventTitle}`,
       });
@@ -172,9 +181,9 @@ export function ParticipantDashboardView() {
     if (!selectedEvent.registrationOpen) {
       setPopup({
         kind: 'blocked',
-        title: 'Event Registration Closed',
-        message: `Registration for Event #${paddedNum} (${eventTitle}) has been blocked/closed by the Admin.`,
-        eventName: eventTitle,
+        title: t.popupClosedTitle,
+        message: t.popupClosedMsg,
+        eventName: `#${paddedNum} ${eventTitle}`,
       });
       return;
     }
@@ -182,9 +191,9 @@ export function ParticipantDashboardView() {
     if (selectedIsFull) {
       setPopup({
         kind: 'blocked',
-        title: 'Event Capacity Reached',
-        message: `This event has reached its limit of ${selectedEvent.capacity} registrations.`,
-        eventName: eventTitle,
+        title: t.popupFullTitle,
+        message: `${t.popupFullPrefix} ${selectedEvent.capacity} ${t.popupFullSuffix}`,
+        eventName: `#${paddedNum} ${eventTitle}`,
       });
       return;
     }
@@ -196,8 +205,8 @@ export function ParticipantDashboardView() {
     if (!cleanName || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setPopup({
         kind: 'error',
-        title: 'Check Your Details',
-        message: 'Please enter your full name and a valid email address before registering.',
+        title: t.popupDetailsTitle,
+        message: t.popupDetailsMsg,
       });
       return;
     }
@@ -205,8 +214,8 @@ export function ParticipantDashboardView() {
     if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 8) {
       setPopup({
         kind: 'error',
-        title: 'Phone Number Needed',
-        message: 'Please enter a valid contact phone number.',
+        title: t.popupPhoneTitle,
+        message: t.popupPhoneMsg,
       });
       return;
     }
@@ -220,10 +229,9 @@ export function ParticipantDashboardView() {
     if (duplicate) {
       setPopup({
         kind: 'already',
-        title: 'Already Registered',
-        message:
-          'You are already directly registered for this event. Keep your Receipt ID ready for attendance.',
-        eventName: eventTitle,
+        title: t.popupAlreadyTitle,
+        message: t.popupAlreadyMsg,
+        eventName: `#${paddedNum} ${eventTitle}`,
         referenceId: duplicate.referenceId,
         entryLabel: duplicate.teamName || duplicate.participantName,
       });
@@ -233,8 +241,8 @@ export function ParticipantDashboardView() {
     if (selectedEvent.participationType === 'team' && !teamName.trim()) {
       setPopup({
         kind: 'error',
-        title: 'Team Name Required',
-        message: 'This is a team event. Please enter your team name.',
+        title: t.popupTeamTitle,
+        message: t.popupTeamMsg,
       });
       return;
     }
@@ -255,18 +263,17 @@ export function ParticipantDashboardView() {
     if (!created) {
       setPopup({
         kind: 'error',
-        title: 'Not Registered',
-        message:
-          'Registration could not be completed. Please verify the event is still open and try again.',
-        eventName: eventTitle,
+        title: t.popupFailedTitle,
+        message: t.popupFailedMsg,
+        eventName: `#${paddedNum} ${eventTitle}`,
       });
       return;
     }
 
     setPopup({
       kind: 'success',
-      title: 'Registered Successfully!',
-      message: 'No admin or judge approval is required. Show this ID during event attendance.',
+      title: t.popupSuccessTitle,
+      message: t.popupSuccessMsg,
       referenceId: created.referenceId,
       eventName: `#${paddedNum} ${eventTitle}`,
       entryLabel: created.teamName || created.participantName,
@@ -279,7 +286,7 @@ export function ParticipantDashboardView() {
 
   const copyRefId = (refId: string) => {
     void navigator.clipboard?.writeText(refId);
-    showToast(`Copied ID: ${refId}`, 'success');
+    showToast(`ID copied: ${refId}`, 'success');
   };
 
   return (
@@ -288,9 +295,7 @@ export function ParticipantDashboardView() {
         <div className="festive-fade-up flex items-start gap-3 rounded-2xl border border-rose-500/45 bg-rose-950/80 px-5 py-4 text-sm text-rose-100 shadow-[0_0_28px_rgba(244,63,94,0.2)]">
           <Ban className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
           <div>
-            <div className="font-bold uppercase tracking-wider text-rose-200">
-              All Registrations Currently Stopped
-            </div>
+            <div className="font-bold tracking-wider text-rose-200">{t.allStoppedTitle}</div>
             <p className="mt-0.5 text-xs text-rose-100/85">{globalBlockReason}</p>
           </div>
         </div>
@@ -302,15 +307,13 @@ export function ParticipantDashboardView() {
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-emerald-950/80 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-gold-soft">
-              <Sparkles className="h-3 w-3" /> Direct Instant Registration
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-emerald-950/80 px-3 py-0.5 text-[11px] font-semibold tracking-wider text-gold-soft">
+              <Sparkles className="h-3 w-3" /> {t.badge}
             </span>
             <h2 className="festive-shimmer-text mt-2 font-display text-2xl font-bold sm:text-3xl">
-              Welcome, {session?.name || 'Participant'}
+              {t.welcome}, {session?.name || t.defaultName}
             </h2>
-            <p className="mt-1 text-xs text-silver/80 sm:text-sm">
-              Pick an event, submit once, and get your Attendance ID right away - no waiting for approval.
-            </p>
+            <p className="mt-1 text-xs text-silver/80 sm:text-sm">{t.subtitle}</p>
           </div>
 
           <div className="grid grid-cols-3 gap-2.5">
@@ -318,19 +321,19 @@ export function ParticipantDashboardView() {
               <div className="tabular-nums font-display text-xl font-bold text-emerald-400">
                 {openEventsCount}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">Open</div>
+              <div className="text-[10px] tracking-wider text-silver/65">{t.statOpen}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 px-4 py-3 text-center">
               <div className="tabular-nums font-display text-xl font-bold text-gold">
                 {registeredEventIds.size}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">Registered</div>
+              <div className="text-[10px] tracking-wider text-silver/65">{t.statRegistered}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 px-4 py-3 text-center">
               <div className="tabular-nums font-display text-xl font-bold text-white">
                 {publishedResults.length}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">Results</div>
+              <div className="text-[10px] tracking-wider text-silver/65">{t.statResults}</div>
             </div>
           </div>
         </div>
@@ -343,11 +346,11 @@ export function ParticipantDashboardView() {
         >
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
-              <ShieldCheck className="h-4.5 w-4.5" /> Event Registration
+              <ShieldCheck className="h-4.5 w-4.5" /> {t.formTitle}
             </h3>
             {selectedEvent && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                   selectedBlocked
                     ? 'bg-rose-950/90 text-rose-300'
                     : selectedIsFull
@@ -364,13 +367,13 @@ export function ParticipantDashboardView() {
                       : 'animate-pulse bg-emerald-400'
                   }`}
                 />
-                {selectedBlocked ? 'Blocked / Closed' : selectedIsFull ? 'Full' : 'Open Live'}
+                {selectedBlocked ? t.pillBlocked : selectedIsFull ? t.pillFull : t.pillOpen}
               </span>
             )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-silver/85">Select Event</label>
+            <label className="block text-xs font-medium text-silver/85">{t.selectEvent}</label>
             <select
               value={selectedEvent?.id || ''}
               onChange={(e) => {
@@ -384,29 +387,30 @@ export function ParticipantDashboardView() {
                 const closed = globalRegBlocked || !ev.registrationOpen;
                 const full = ev.capacity !== null && c >= ev.capacity;
                 let tag = '';
-                if (closed) tag = ' [CLOSED]';
-                else if (full) tag = ' [FULL]';
-                else if (registeredEventIds.has(ev.id)) tag = ' [REGISTERED]';
+                if (closed) tag = ` [${t.tagClosed}]`;
+                else if (full) tag = ` [${t.tagFull}]`;
+                else if (registeredEventIds.has(ev.id)) tag = ` [${t.tagRegistered}]`;
                 const num = String(ev.eventNumber).padStart(2, '0');
                 const label = formatEventName(ev, language);
+                const mode = getModeLabel(ev.participationType, language);
                 return (
                   <option key={ev.id} value={ev.id}>
-                    #{num} {label} ({ev.participationType}){tag}
+                    #{num} {label} ({mode}){tag}
                   </option>
                 );
               })}
             </select>
             {selectedEvent && (
               <div className="mt-2 rounded-xl border border-white/8 bg-[#05130f]/75 px-3 py-2 text-[11px] text-silver/80">
-                <span className="font-semibold uppercase text-gold-soft">
-                  {selectedEvent.participationType}
+                <span className="font-semibold text-gold-soft">
+                  {getModeLabel(selectedEvent.participationType, language)}
                   {selectedEvent.participationType === 'team'
-                    ? ` | Max ${selectedEvent.maxTeamSize}`
+                    ? ` | ${t.max} ${selectedEvent.maxTeamSize}`
                     : ''}
                 </span>
                 {selectedEvent.capacity !== null && (
                   <span className="ml-2 font-mono text-emerald-300">
-                    {selectedCount} / {selectedEvent.capacity} filled
+                    {selectedCount} / {selectedEvent.capacity} {t.filled}
                   </span>
                 )}
                 {selectedEvent.eligibilityNote && (
@@ -421,52 +425,50 @@ export function ParticipantDashboardView() {
           {selectedBlocked && selectedEvent && (
             <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/60 p-3 text-xs text-rose-200">
               <Lock className="h-4 w-4 shrink-0" />
-              {globalRegBlocked
-                ? 'All registrations are currently stopped by Admin.'
-                : `Registration for Event #${String(selectedEvent.eventNumber).padStart(2, '0')} is closed/blocked by Admin.`}
+              {globalRegBlocked ? t.blockedNoticeGlobal : t.blockedNoticeEvent}
             </div>
           )}
 
           {selectedAlready && selectedEvent && !selectedBlocked && (
             <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/55 p-3 text-xs text-emerald-200">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              You are already registered directly for this event. Check your Receipt ID below.
+              {t.alreadyNotice}
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-silver/85">Full Name</label>
+              <label className="block text-xs font-medium text-silver/85">{t.fullName}</label>
               <input
                 type="text"
                 required
                 value={participantName}
                 onChange={(e) => setParticipantName(e.target.value)}
-                placeholder="Your full name"
+                placeholder={t.fullNamePlaceholder}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-silver/85">Phone Number</label>
+              <label className="block text-xs font-medium text-silver/85">{t.phone}</label>
               <input
                 type="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="10-digit mobile"
+                placeholder={t.phonePlaceholder}
                 className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-silver/85">Email Address</label>
+            <label className="block text-xs font-medium text-silver/85">{t.email}</label>
             <input
               type="email"
               required
               value={participantEmail}
               onChange={(e) => setParticipantEmail(e.target.value)}
-              placeholder="name@example.com"
+              placeholder={t.emailPlaceholder}
               className="mt-1 w-full rounded-xl border border-white/15 bg-surface-secondary px-3 py-2 text-sm text-white"
             />
           </div>
@@ -475,22 +477,22 @@ export function ParticipantDashboardView() {
             <div className="space-y-2.5 rounded-2xl border border-gold/20 bg-surface-secondary/50 p-3.5">
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-gold-soft">
-                  <Users className="h-3.5 w-3.5" /> Team Name
+                  <Users className="h-3.5 w-3.5" /> {t.teamName}
                 </label>
                 <input
                   type="text"
                   required
                   value={teamName}
                   onChange={(e) => setTeamName(e.target.value)}
-                  placeholder="Enter team name"
+                  placeholder={t.teamNamePlaceholder}
                   className="mt-1 w-full rounded-xl border border-white/15 bg-background px-3 py-2 text-sm text-white"
                 />
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-silver/75">
-                    Team Members (Max {selectedEvent.maxTeamSize})
+                    {t.teamMembers} ({t.max} {selectedEvent.maxTeamSize})
                   </span>
                   <button
                     type="button"
@@ -498,7 +500,7 @@ export function ParticipantDashboardView() {
                     disabled={teamMembers.length >= selectedEvent.maxTeamSize}
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-950/60 px-2 py-1 text-[11px] font-semibold text-emerald-300 disabled:opacity-40"
                   >
-                    <Plus className="h-3 w-3" /> Add Member
+                    <Plus className="h-3 w-3" /> {t.addMember}
                   </button>
                 </div>
 
@@ -508,21 +510,21 @@ export function ParticipantDashboardView() {
                       type="text"
                       value={m.name}
                       onChange={(e) => updateMemberRow(idx, 'name', e.target.value)}
-                      placeholder={`Member ${idx + 1} name`}
+                      placeholder={`${t.memberNamePlaceholder} ${idx + 1}`}
                       className="min-w-0 flex-1 rounded-lg border border-white/12 bg-background px-2.5 py-1.5 text-xs text-white"
                     />
                     <input
                       type="tel"
                       value={m.phone || ''}
                       onChange={(e) => updateMemberRow(idx, 'phone', e.target.value)}
-                      placeholder="Phone (opt)"
+                      placeholder={t.memberPhonePlaceholder}
                       className="w-28 rounded-lg border border-white/12 bg-background px-2 py-1.5 text-xs text-silver"
                     />
                     <button
                       type="button"
                       onClick={() => removeMemberRow(idx)}
                       className="rounded-lg border border-white/10 p-1.5 text-rose-300 hover:bg-rose-950/50"
-                      aria-label="Remove member"
+                      aria-label={t.removeMember}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -542,15 +544,15 @@ export function ParticipantDashboardView() {
           >
             {selectedBlocked ? (
               <>
-                <Lock className="h-4 w-4" /> Registration Closed / Blocked
+                <Lock className="h-4 w-4" /> {t.submitBlocked}
               </>
             ) : selectedIsFull ? (
               <>
-                <Ban className="h-4 w-4" /> Event Full
+                <Ban className="h-4 w-4" /> {t.submitFull}
               </>
             ) : (
               <>
-                <CheckCircle2 className="h-4 w-4" /> Register Now (Direct Entry)
+                <CheckCircle2 className="h-4 w-4" /> {t.submitOpen}
               </>
             )}
           </button>
@@ -559,7 +561,7 @@ export function ParticipantDashboardView() {
         <div className="festive-card rounded-3xl p-5 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
-              <Calendar className="h-4.5 w-4.5" /> Live Events Availability
+              <Calendar className="h-4.5 w-4.5" /> {t.liveBoardTitle}
             </h3>
             <div className="relative w-full sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-silver/50" />
@@ -567,7 +569,7 @@ export function ParticipantDashboardView() {
                 type="text"
                 value={eventSearch}
                 onChange={(e) => setEventSearch(e.target.value)}
-                placeholder="Search EN / தமிழ்..."
+                placeholder={t.searchPlaceholder}
                 className="w-full rounded-xl border border-white/12 bg-surface-secondary py-2 pl-8 pr-3 text-xs text-white"
               />
             </div>
@@ -597,23 +599,24 @@ export function ParticipantDashboardView() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[10px] font-bold text-gold">
-                      #{String(ev.eventNumber).padStart(2, '0')} | {ev.participationType.toUpperCase()}
+                      #{String(ev.eventNumber).padStart(2, '0')} |{' '}
+                      {getModeLabel(ev.participationType, language)}
                     </span>
                     {isMine ? (
                       <span className="rounded-full bg-emerald-950 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                        Registered
+                        {t.statusRegistered}
                       </span>
                     ) : isBlocked ? (
                       <span className="rounded-full bg-rose-950 px-2 py-0.5 text-[10px] font-bold text-rose-300">
-                        Reg Blocked
+                        {t.statusBlocked}
                       </span>
                     ) : isFull ? (
                       <span className="rounded-full bg-amber-950 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                        Full
+                        {t.statusFull}
                       </span>
                     ) : (
                       <span className="rounded-full bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                        Open
+                        {t.statusOpen}
                       </span>
                     )}
                   </div>
@@ -621,7 +624,9 @@ export function ParticipantDashboardView() {
                     {formatEventName(ev, language)}
                   </div>
                   <div className="mt-1 flex items-center justify-between text-[10px] text-silver/65">
-                    <span>Event: {ev.status.replace('_', ' ').toUpperCase()}</span>
+                    <span>
+                      {t.eventLabel}: {getStatusLabel(ev.status, language)}
+                    </span>
                     {ev.capacity !== null && (
                       <span className="font-mono">
                         {count}/{ev.capacity}
@@ -638,16 +643,16 @@ export function ParticipantDashboardView() {
       <div className="festive-card rounded-3xl p-5 sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-display text-lg font-bold text-gold">
-            <CheckCircle2 className="h-5 w-5 text-emerald-400" /> My Registrations &amp; Attendance IDs
+            <CheckCircle2 className="h-5 w-5 text-emerald-400" /> {t.myRegsTitle}
           </h3>
           <span className="font-mono text-xs text-emerald-300">
-            {myRegistrations.filter((r) => r.status !== 'rejected').length} Confirmed
+            {myRegistrations.filter((r) => r.status !== 'rejected').length} {t.confirmedSuffix}
           </span>
         </div>
 
         {myRegistrations.length === 0 ? (
           <div className="mt-4 rounded-2xl border border-white/8 bg-surface-secondary/40 p-6 text-center text-sm text-text-secondary">
-            You have not registered for any event yet. Select an open event above to register directly.
+            {t.noRegs}
           </div>
         ) : (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -673,14 +678,14 @@ export function ParticipantDashboardView() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="font-mono text-xs font-bold leading-snug text-gold">
-                        EVENT #{numLabel} | {displayEvent}
+                        {t.eventTag} #{numLabel} | {displayEvent}
                       </div>
                       <div className="mt-1 text-base font-bold text-white">
                         {reg.teamName || reg.participantName}
                       </div>
                     </div>
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                         isRemoved
                           ? 'bg-rose-950 text-rose-300'
                           : 'bg-emerald-950 text-emerald-300'
@@ -691,14 +696,14 @@ export function ParticipantDashboardView() {
                       ) : (
                         <CheckCircle2 className="h-3 w-3" />
                       )}
-                      {isRemoved ? 'Removed' : 'Registered'}
+                      {isRemoved ? t.removed : t.statusRegistered}
                     </span>
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/25 bg-[#04100c]/85 px-3 py-2">
                     <div>
-                      <div className="text-[9px] uppercase tracking-widest text-silver/60">
-                        Attendance / Receipt ID
+                      <div className="text-[9px] tracking-widest text-silver/60">
+                        {t.receiptIdLabel}
                       </div>
                       <div className="font-mono text-sm font-bold text-gold-soft">
                         {reg.referenceId}
@@ -709,15 +714,15 @@ export function ParticipantDashboardView() {
                       onClick={() => copyRefId(reg.referenceId)}
                       className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-silver hover:border-gold/40 hover:text-white"
                     >
-                      <Copy className="h-3 w-3" /> Copy
+                      <Copy className="h-3 w-3" /> {t.copy}
                     </button>
                   </div>
 
                   <div className="mt-2 flex items-center justify-between text-[11px] text-silver/70">
                     <span>
-                      Attendance:{' '}
-                      <strong className="uppercase text-white">
-                        {reg.attendanceStatus || 'unmarked'}
+                      {t.attendanceLabel}:{' '}
+                      <strong className="text-white">
+                        {getAttendanceLabel(reg.attendanceStatus, language)}
                       </strong>
                     </span>
                     <span>{new Date(reg.createdAtIso).toLocaleString()}</span>
@@ -732,7 +737,7 @@ export function ParticipantDashboardView() {
       {publicAnnouncements.length > 0 && (
         <div className="festive-card rounded-3xl p-5 sm:p-6">
           <h3 className="flex items-center gap-2 font-display text-lg font-bold text-gold">
-            <Megaphone className="h-5 w-5" /> Official Announcements
+            <Megaphone className="h-5 w-5" /> {t.announcementsTitle}
           </h3>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             {publicAnnouncements.map((ann) => (
@@ -756,7 +761,7 @@ export function ParticipantDashboardView() {
       {publishedResults.length > 0 && (
         <div className="festive-card rounded-3xl p-5 sm:p-6">
           <h3 className="flex items-center gap-2 font-display text-lg font-bold text-gold">
-            <Award className="h-5 w-5" /> Published Official Results
+            <Award className="h-5 w-5" /> {t.resultsTitle}
           </h3>
           <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {publishedResults.map((res) => {
@@ -768,7 +773,7 @@ export function ParticipantDashboardView() {
                   className="rounded-2xl border border-gold/30 bg-[#051410]/85 p-4"
                 >
                   <div className="font-mono text-[10px] font-bold text-gold">
-                    EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')}
+                    {t.eventTag} #{String(evt?.eventNumber ?? '').padStart(2, '0')}
                   </div>
                   <div className="mt-0.5 font-display text-base font-bold leading-snug text-white">
                     {title}
@@ -814,7 +819,7 @@ export function ParticipantDashboardView() {
             <button
               type="button"
               onClick={() => setPopup(null)}
-              aria-label="Close popup"
+              aria-label={t.popupClose}
               className="absolute right-4 top-4 rounded-xl border border-white/10 bg-white/5 p-1.5 text-silver hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -853,8 +858,8 @@ export function ParticipantDashboardView() {
                 {popup.entryLabel && (
                   <div className="text-[11px] font-semibold text-white">{popup.entryLabel}</div>
                 )}
-                <div className="mt-1 text-[10px] uppercase tracking-widest text-silver/60">
-                  Attendance ID
+                <div className="mt-1 text-[10px] tracking-widest text-silver/60">
+                  {t.popupAttendanceId}
                 </div>
                 <div className="mt-0.5 font-mono text-lg font-bold text-gold-soft">
                   {popup.referenceId}
@@ -866,7 +871,7 @@ export function ParticipantDashboardView() {
                   }}
                   className="mt-2 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-silver hover:border-gold/40 hover:text-white"
                 >
-                  <Copy className="h-3 w-3" /> Copy ID
+                  <Copy className="h-3 w-3" /> {t.popupCopyId}
                 </button>
               </div>
             )}
@@ -876,7 +881,7 @@ export function ParticipantDashboardView() {
               onClick={() => setPopup(null)}
               className="mt-5 w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
             >
-              Close
+              {t.popupClose}
             </button>
           </div>
         </div>

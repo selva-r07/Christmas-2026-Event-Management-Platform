@@ -24,11 +24,13 @@ import {
 import { getJudgeUserId, usePlatform } from '../context/PlatformContext';
 import type { AttendanceStatus } from '../types/christmas';
 import {
-  LANG_OPTIONS,
   formatCriterionDescription,
   formatCriterionLabel,
   formatEventName,
+  getCommonUiText,
   getJudgeUiText,
+  getLangButtonLabel,
+  getNextLanguage,
 } from '../utils/i18n';
 import { computeWeightedTotal } from '../utils/scoring';
 
@@ -63,6 +65,7 @@ export function JudgeEvaluateView() {
   } = usePlatform();
 
   const t = getJudgeUiText(language);
+  const common = getCommonUiText(language);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const judge = judges.find((j) => j.id === session?.judgeSlotId);
   const assignedEvents = useMemo(
@@ -274,28 +277,15 @@ export function JudgeEvaluateView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Judge Quick Language Switcher */}
-            <div
-              className="flex items-center gap-1 rounded-xl border border-gold/30 bg-surface-secondary/90 p-1"
-              role="group"
-              aria-label={t.languageLabel}
+            <button
+              type="button"
+              onClick={() => setLanguage(getNextLanguage(language))}
+              title={common.langToggleTitle}
+              className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-gold/40 bg-gold/15 px-3 py-1.5 text-xs font-bold text-gold-soft transition hover:bg-gold hover:text-[#04100c] active:scale-95"
             >
-              <Globe className="ml-1.5 h-3.5 w-3.5 text-gold/80" />
-              {LANG_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setLanguage(opt.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    language === opt.id
-                      ? 'bg-gold text-[#04100c]'
-                      : 'text-silver/75 hover:text-white'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+              <Globe className="h-3.5 w-3.5" />
+              <span>{getLangButtonLabel(language)}</span>
+            </button>
 
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold ${
@@ -347,7 +337,7 @@ export function JudgeEvaluateView() {
 
         <div className="mt-5 grid gap-4 md:grid-cols-12">
           <div className="md:col-span-5">
-            <label className="block text-[11px] font-medium uppercase tracking-wider text-silver/70">
+            <label className="block text-[11px] font-medium tracking-wider text-silver/70">
               {t.assignedEvent}
             </label>
             <select
@@ -361,7 +351,7 @@ export function JudgeEvaluateView() {
             >
               {assignedEvents.map((ev) => (
                 <option key={ev.id} value={ev.id}>
-                  #{String(ev.eventNumber).padStart(2, '0')} — {formatEventName(ev, language)}
+                  #{String(ev.eventNumber).padStart(2, '0')} - {formatEventName(ev, language)}
                 </option>
               ))}
             </select>
@@ -390,20 +380,20 @@ export function JudgeEvaluateView() {
 
           <div className="grid grid-cols-3 gap-2.5 md:col-span-7">
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">{t.present}</div>
+              <div className="text-[10px] tracking-wider text-silver/65">{t.present}</div>
               <div className="tabular-nums mt-1 font-mono text-xl font-bold text-emerald-400">
                 {attendanceCounts.present}
                 <span className="text-xs text-silver/50"> / {eventEntries.length}</span>
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
-              <div className="text-[10px] uppercase tracking-wider text-silver/65">{t.scored}</div>
+              <div className="text-[10px] tracking-wider text-silver/65">{t.scored}</div>
               <div className="tabular-nums mt-1 font-mono text-xl font-bold text-gold">
                 {scoredCount}
               </div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#05130f]/80 p-3">
-              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-silver/65">
+              <div className="flex items-center justify-between text-[10px] tracking-wider text-silver/65">
                 <span>{t.done}</span>
                 <span className="tabular-nums font-mono text-gold-soft">{progressPct}%</span>
               </div>
@@ -669,9 +659,7 @@ export function JudgeEvaluateView() {
 
                 <div className="flex items-center gap-3">
                   <div className="rounded-2xl border border-gold/40 bg-emerald-950/70 px-4 py-2 text-right">
-                    <div className="text-[10px] uppercase tracking-wider text-gold-soft">
-                      {t.totalScore}
-                    </div>
+                    <div className="text-[10px] tracking-wider text-gold-soft">{t.totalScore}</div>
                     <div className="tabular-nums font-mono text-xl font-bold text-white">
                       {liveTotal.totalScore}{' '}
                       <span className="text-xs text-silver/60">/ {liveTotal.maxPossibleScore}</span>

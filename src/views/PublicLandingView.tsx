@@ -23,10 +23,15 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 import type { UserRole } from '../types/christmas';
 import {
-  LANG_OPTIONS,
   eventMatchesSearch,
   formatEventDescription,
   formatEventName,
+  getCommonUiText,
+  getLangButtonLabel,
+  getModeLabel,
+  getNextLanguage,
+  getPublicUiText,
+  getStatusLabel,
 } from '../utils/i18n';
 
 type EventFilter = 'all' | 'open' | 'blocked' | 'individual' | 'team';
@@ -46,6 +51,9 @@ export function PublicLandingView() {
     setProjectorMode,
   } = usePlatform();
 
+  const t = getPublicUiText(language);
+  const common = getCommonUiText(language);
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Exclude<UserRole, 'public'>>('participant');
   const [name, setName] = useState('');
@@ -62,9 +70,8 @@ export function PublicLandingView() {
     systemControls.fullPlatformPause || systemControls.stoppedFunctions.registrations;
 
   const globalRegReason = systemControls.fullPlatformPause
-    ? systemControls.pauseReason || 'Platform temporarily paused by Admin.'
-    : systemControls.functionStopReasons.registrations ||
-      'All event registrations are closed by Admin.';
+    ? systemControls.pauseReason || t.defaultPauseReason
+    : systemControls.functionStopReasons.registrations || t.defaultRegClosedReason;
 
   const eventCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -133,7 +140,7 @@ export function PublicLandingView() {
 
     if (selectedRole === 'judge') {
       if (!judgeUserId.trim() || !password.trim()) {
-        setAuthError('Please enter both your Admin-issued User ID and Password.');
+        setAuthError(t.errJudgeMissing);
         return;
       }
       const ok = loginJudgeWithCredentials(judgeUserId, password);
@@ -141,7 +148,7 @@ export function PublicLandingView() {
         setPassword('');
         setAuthModalOpen(false);
       } else {
-        setAuthError('Invalid User ID, Password, or suspended account.');
+        setAuthError(t.errJudgeInvalid);
       }
       return;
     }
@@ -149,13 +156,13 @@ export function PublicLandingView() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setAuthError('Please enter a valid email address.');
+      setAuthError(t.errEmailInvalid);
       return;
     }
 
     if (selectedRole === 'participant') {
       if (!cleanName) {
-        setAuthError('Please enter your full name.');
+        setAuthError(t.errNameMissing);
         return;
       }
       loginWithRole('participant', cleanEmail, cleanName);
@@ -174,95 +181,74 @@ export function PublicLandingView() {
     return 'bg-silver/45';
   };
 
+  const roleLabel = (r: Exclude<UserRole, 'public'>) => {
+    if (r === 'admin') return common.roleAdmin;
+    if (r === 'judge') return common.roleJudge;
+    return common.roleParticipant;
+  };
+
+  const filterLabel = (f: EventFilter) => {
+    if (f === 'open') return t.filterOpen;
+    if (f === 'blocked') return t.filterBlocked;
+    if (f === 'individual') return t.filterIndividual;
+    if (f === 'team') return t.filterTeam;
+    return t.filterAll;
+  };
+
   return (
     <div className="relative z-10 min-h-screen">
       <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-gold/45 bg-gradient-to-br from-emerald-900/90 to-[#051410] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)]">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-gold/45 bg-gradient-to-br from-emerald-900/90 to-[#051410] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)] sm:h-10 sm:w-10">
               <Sparkles className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="festive-shimmer-text font-display text-base font-bold tracking-[0.14em] sm:text-lg">
-                CHRISTMAS 2026
+            <div className="min-w-0">
+              <h1 className="festive-shimmer-text truncate font-display text-sm font-bold tracking-[0.12em] sm:text-lg">
+                {common.brandTitle}
               </h1>
-              <p className="text-[10px] uppercase tracking-[0.22em] text-silver/70 sm:text-[11px]">
-                Event Management &amp; Judging Portal
+              <p className="hidden text-[11px] tracking-[0.12em] text-silver/70 sm:block">
+                {t.subtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div
-              className="hidden items-center gap-0.5 rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5 lg:flex"
-              role="group"
-              aria-label="Language"
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Single button: switches whole page between English (default) & Tamil */}
+            <button
+              type="button"
+              onClick={() => setLanguage(getNextLanguage(language))}
+              title={common.langToggleTitle}
+              className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-gold/40 bg-gold/15 px-3 py-1.5 text-xs font-bold text-gold-soft transition hover:bg-gold hover:text-[#04100c] active:scale-95"
             >
-              <Globe className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-gold/75" />
-              {LANG_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setLanguage(opt.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    language === opt.id
-                      ? 'bg-gold text-[#04100c]'
-                      : 'text-silver/75 hover:text-white'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+              <Globe className="h-3.5 w-3.5" />
+              <span>{getLangButtonLabel(language)}</span>
+            </button>
 
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('xmas26:replay-intro'))}
-              title="Replay Cinematic Intro"
+              title={t.introTitle}
               className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-surface-secondary/75 px-3 py-2 text-xs font-medium text-silver transition hover:border-gold/40 hover:text-gold-soft md:flex"
             >
-              <Play className="h-3.5 w-3.5" /> Intro
+              <Play className="h-3.5 w-3.5" /> {t.introBtn}
             </button>
             <button
               type="button"
               onClick={() => setProjectorMode(true)}
-              className="flex items-center gap-1.5 rounded-xl border border-gold/35 bg-surface-secondary/80 px-3 py-2 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated"
+              className="hidden items-center gap-1.5 rounded-xl border border-gold/35 bg-surface-secondary/80 px-3 py-2 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated sm:flex"
             >
               <MonitorPlay className="h-4 w-4" />
-              <span className="hidden sm:inline">Projector</span>
+              <span>{t.projector}</span>
             </button>
             <button
               type="button"
               onClick={() => openAuth('participant')}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition hover:brightness-110"
+              className="flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_0_24px_rgba(16,185,129,0.3)] transition hover:brightness-110"
             >
               <LogIn className="h-4 w-4" />
-              Sign In
+              <span>{t.signIn}</span>
             </button>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end px-4 pb-2 lg:hidden">
-          <div
-            className="flex items-center gap-0.5 rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5"
-            role="group"
-            aria-label="Language"
-          >
-            <Globe className="ml-1.5 mr-0.5 h-3 w-3 text-gold/75" />
-            {LANG_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setLanguage(opt.id)}
-                className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
-                  language === opt.id
-                    ? 'bg-gold text-[#04100c]'
-                    : 'text-silver/75 hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
           </div>
         </div>
       </header>
@@ -271,7 +257,7 @@ export function PublicLandingView() {
         <div className="border-b border-rose-500/45 bg-rose-950/90 px-4 py-2.5 text-center text-xs font-semibold text-rose-100">
           <span className="inline-flex items-center gap-1.5">
             <Ban className="h-3.5 w-3.5 text-rose-300" />
-            All Registrations Currently Stopped - {globalRegReason}
+            {t.allStoppedPrefix} {globalRegReason}
           </span>
         </div>
       )}
@@ -282,7 +268,7 @@ export function PublicLandingView() {
           className="festive-card spotlight-card festive-gold-border rounded-3xl px-6 py-12 text-center sm:px-12 sm:py-16"
         >
           <span
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] ${
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-semibold tracking-[0.12em] ${
               globalRegBlocked
                 ? 'border-rose-500/40 bg-rose-950/80 text-rose-200'
                 : 'border-gold/35 bg-emerald-950/80 text-gold-soft'
@@ -293,15 +279,15 @@ export function PublicLandingView() {
                 globalRegBlocked ? 'bg-rose-400' : 'animate-pulse bg-emerald-400'
               }`}
             />
-            {globalRegBlocked ? 'Registrations Currently Closed' : 'Official 23-Event Programme'}
+            {globalRegBlocked ? t.heroBadgeClosed : t.heroBadgeOpen}
           </span>
 
-          <h2 className="festive-shimmer-text mt-5 font-display text-4xl font-bold tracking-[0.06em] sm:text-6xl">
-            Christmas 2026
+          <h2 className="festive-shimmer-text mt-5 font-display text-4xl font-bold tracking-[0.04em] sm:text-6xl">
+            {t.heroTitle}
           </h2>
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-silver/85 sm:text-base">
-            Direct instant registration with zero waiting, live Judge attendance &amp; scoring synced across devices, and verified official winners on screen.
+            {t.heroDesc}
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -314,21 +300,21 @@ export function PublicLandingView() {
                   : 'bg-gradient-to-r from-gold to-gold-soft text-[#05110d] shadow-[0_12px_30px_-8px_rgba(226,190,90,0.5)]'
               }`}
             >
-              {globalRegBlocked ? 'View My Registrations' : 'Register Instantly'}
+              {globalRegBlocked ? t.ctaViewRegs : t.ctaRegister}
             </button>
             <button
               type="button"
               onClick={() => openAuth('judge')}
               className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-950/60 px-6 py-3.5 text-sm font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-900/60"
             >
-              <UserCheck className="h-4 w-4" /> Judge Login
+              <UserCheck className="h-4 w-4" /> {t.ctaJudge}
             </button>
             <button
               type="button"
               onClick={() => setProjectorMode(true)}
               className="rounded-2xl border border-white/15 bg-surface-secondary/75 px-6 py-3.5 text-sm font-semibold text-silver transition hover:border-gold/45 hover:text-white"
             >
-              Live Projector
+              {t.ctaProjector}
             </button>
           </div>
 
@@ -337,7 +323,7 @@ export function PublicLandingView() {
               <div className="tabular-nums font-display text-2xl font-bold text-gold sm:text-3xl">
                 {events.length}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">Events</div>
+              <div className="mt-1 text-[11px] tracking-wider text-silver/65">{t.statEvents}</div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div
@@ -347,25 +333,21 @@ export function PublicLandingView() {
               >
                 {openEventsCount}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
-                Open Now
-              </div>
+              <div className="mt-1 text-[11px] tracking-wider text-silver/65">{t.statOpen}</div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div className="tabular-nums font-display text-2xl font-bold text-white sm:text-3xl">
                 {totalParticipants}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
-                Registered
+              <div className="mt-1 text-[11px] tracking-wider text-silver/65">
+                {t.statRegistered}
               </div>
             </div>
             <div className="rounded-2xl border border-white/8 bg-[#05130f]/75 p-4">
               <div className="tabular-nums font-display text-2xl font-bold text-gold-soft sm:text-3xl">
                 {publishedResults.length}
               </div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-silver/65">
-                Results Live
-              </div>
+              <div className="mt-1 text-[11px] tracking-wider text-silver/65">{t.statResults}</div>
             </div>
           </div>
         </div>
@@ -375,12 +357,12 @@ export function PublicLandingView() {
         <section className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
             <FileImage className="h-5 w-5" />
-            <h3 className="font-display text-xl font-semibold">Official Event Invitation</h3>
+            <h3 className="font-display text-xl font-semibold">{t.invitationHeading}</h3>
           </div>
           <div className="festive-card festive-gold-border overflow-hidden rounded-3xl p-3 sm:p-4">
             <img
               src="/invitation.jpg"
-              alt="Christmas 2026 Official Invitation"
+              alt={t.invitationAlt}
               onError={() => setInvitationAvailable(false)}
               className="mx-auto max-h-[680px] w-full rounded-2xl object-contain"
             />
@@ -392,7 +374,7 @@ export function PublicLandingView() {
         <section className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
           <div className="mb-4 flex items-center gap-2 text-gold">
             <Megaphone className="h-5 w-5" />
-            <h3 className="font-display text-xl font-semibold">Official Announcements</h3>
+            <h3 className="font-display text-xl font-semibold">{t.announcementsHeading}</h3>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             {publicAnnouncements.map((ann) => (
@@ -417,11 +399,11 @@ export function PublicLandingView() {
       <section className="mx-auto max-w-7xl px-4 pb-12 sm:px-6">
         <div className="mb-4 flex items-center gap-2 text-gold">
           <Award className="h-5 w-5" />
-          <h3 className="font-display text-xl font-semibold">Published Official Results</h3>
+          <h3 className="font-display text-xl font-semibold">{t.resultsHeading}</h3>
         </div>
         {publishedResults.length === 0 ? (
           <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
-            Official winners will appear here as soon as the Admin publishes each event.
+            {t.noResults}
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -435,7 +417,7 @@ export function PublicLandingView() {
                   className="festive-card spotlight-card festive-gold-border rounded-2xl p-5"
                 >
                   <div className="font-mono text-xs font-semibold text-gold">
-                    EVENT #{String(evt?.eventNumber ?? '').padStart(2, '0')}
+                    {t.eventTag} #{String(evt?.eventNumber ?? '').padStart(2, '0')}
                   </div>
                   <h4 className="mt-1 font-display text-lg font-bold leading-snug text-white">
                     {title}
@@ -473,7 +455,7 @@ export function PublicLandingView() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-gold">
             <Calendar className="h-5 w-5" />
-            <h3 className="font-display text-xl font-semibold">23 Official Events Programme</h3>
+            <h3 className="font-display text-xl font-semibold">{t.eventsHeading}</h3>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -483,7 +465,7 @@ export function PublicLandingView() {
                 type="text"
                 value={eventSearch}
                 onChange={(e) => setEventSearch(e.target.value)}
-                placeholder="Search EN / தமிழ்..."
+                placeholder={t.searchPlaceholder}
                 className="w-44 rounded-xl border border-white/12 bg-surface-secondary/80 py-2 pl-8 pr-3 text-xs text-white placeholder:text-silver/45 sm:w-56"
               />
             </div>
@@ -493,13 +475,13 @@ export function PublicLandingView() {
                 key={f}
                 type="button"
                 onClick={() => setEventFilter(f)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                   eventFilter === f
                     ? 'bg-gold text-[#04100c]'
                     : 'border border-white/10 bg-surface-secondary/70 text-silver/75 hover:text-white'
                 }`}
               >
-                {f}
+                {filterLabel(f)}
               </button>
             ))}
           </div>
@@ -520,11 +502,11 @@ export function PublicLandingView() {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold tracking-wider text-gold">
-                      EVENT {String(evt.eventNumber).padStart(2, '0')}
+                      {t.eventTag} {String(evt.eventNumber).padStart(2, '0')}
                     </span>
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                      {evt.participationType}
-                      {evt.participationType === 'team' ? ` · Max ${evt.maxTeamSize}` : ''}
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300">
+                      {getModeLabel(evt.participationType, language)}
+                      {evt.participationType === 'team' ? ` · ${t.max} ${evt.maxTeamSize}` : ''}
                     </span>
                   </div>
                   <h4 className="mt-2.5 text-base font-semibold leading-snug text-white">
@@ -537,15 +519,15 @@ export function PublicLandingView() {
                 <div className="mt-5 flex items-center justify-between border-t border-white/8 pt-3 text-xs">
                   <span className="inline-flex items-center gap-1.5 text-silver/80">
                     <span className={`h-2 w-2 rounded-full ${statusTone(evt.status)}`} />
-                    <span className="uppercase">{evt.status.replace('_', ' ')}</span>
+                    <span>{getStatusLabel(evt.status, language)}</span>
                   </span>
                   {isClosed ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-950/85 px-2.5 py-0.5 text-[10px] font-bold uppercase text-rose-300">
-                      <Lock className="h-3 w-3" /> Reg Blocked
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-950/85 px-2.5 py-0.5 text-[10px] font-bold text-rose-300">
+                      <Lock className="h-3 w-3" /> {t.regBlocked}
                     </span>
                   ) : isFull ? (
-                    <span className="rounded-full bg-amber-950/85 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
-                      Full
+                    <span className="rounded-full bg-amber-950/85 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                      {t.full}
                     </span>
                   ) : (
                     <button
@@ -553,7 +535,7 @@ export function PublicLandingView() {
                       onClick={() => openAuth('participant')}
                       className="font-semibold text-emerald-300 transition hover:text-emerald-200"
                     >
-                      Register →
+                      {t.registerLink}
                     </button>
                   )}
                 </div>
@@ -563,7 +545,7 @@ export function PublicLandingView() {
         </div>
         {filteredEvents.length === 0 && (
           <div className="festive-card mt-4 rounded-2xl p-8 text-center text-sm text-text-secondary">
-            No events matched your search filter.
+            {t.noMatch}
           </div>
         )}
       </section>
@@ -573,14 +555,14 @@ export function PublicLandingView() {
           <div className="festive-card festive-gold-border festive-fade-up w-full max-w-md rounded-3xl p-6">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-display text-lg font-bold text-gold">Sign In</h3>
-                <p className="text-[11px] text-silver/65">Select your workspace role below</p>
+                <h3 className="font-display text-lg font-bold text-gold">{t.modalTitle}</h3>
+                <p className="text-[11px] text-silver/65">{t.modalSubtitle}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(false)}
                 className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-silver hover:text-white"
-                aria-label="Close modal"
+                aria-label={t.closeLabel}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -596,16 +578,16 @@ export function PublicLandingView() {
                     setAuthError('');
                     setPassword('');
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[11px] font-bold uppercase tracking-wider transition ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[11px] font-bold tracking-wide transition ${
                     selectedRole === r
                       ? 'border-gold bg-gold/20 text-gold-soft shadow'
                       : 'border-white/10 bg-surface-secondary/70 text-silver/70 hover:text-white'
                   }`}
                 >
-                  {r === 'admin' && <Shield className="h-3.5 w-3.5" />}
-                  {r === 'judge' && <UserCheck className="h-3.5 w-3.5" />}
-                  {r === 'participant' && <Users className="h-3.5 w-3.5" />}
-                  {r}
+                  {r === 'admin' && <Shield className="h-3.5 w-3.5 shrink-0" />}
+                  {r === 'judge' && <UserCheck className="h-3.5 w-3.5 shrink-0" />}
+                  {r === 'participant' && <Users className="h-3.5 w-3.5 shrink-0" />}
+                  <span className="truncate">{roleLabel(r)}</span>
                 </button>
               ))}
             </div>
@@ -615,13 +597,13 @@ export function PublicLandingView() {
                 <>
                   <div>
                     <label className="block text-xs font-medium text-silver/85">
-                      Judge User ID
+                      {t.judgeUserId}
                     </label>
                     <input
                       type="text"
                       required
                       autoComplete="username"
-                      placeholder="e.g. J1 or XMAS-J01"
+                      placeholder={t.judgeUserIdPlaceholder}
                       value={judgeUserId}
                       onChange={(e) => {
                         setJudgeUserId(e.target.value);
@@ -631,14 +613,14 @@ export function PublicLandingView() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-silver/85">Password</label>
+                    <label className="block text-xs font-medium text-silver/85">{t.password}</label>
                     <div className="relative mt-1.5">
                       <KeyRound className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-gold/70" />
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
                         autoComplete="current-password"
-                        placeholder="Enter Admin-assigned password"
+                        placeholder={t.passwordPlaceholder}
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value);
@@ -650,7 +632,7 @@ export function PublicLandingView() {
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
                         className="absolute right-3 top-3 text-silver/70 hover:text-white"
-                        aria-label="Toggle password visibility"
+                        aria-label={t.togglePassword}
                       >
                         {showPassword ? (
                           <EyeOff className="h-4 w-4" />
@@ -660,19 +642,19 @@ export function PublicLandingView() {
                       </button>
                     </div>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-emerald-300/85">
-                    Works on any phone or laptop. Switch devices anytime using the same User ID &amp; Password.
-                  </p>
+                  <p className="text-[11px] leading-relaxed text-emerald-300/85">{t.judgeHelp}</p>
                 </>
               ) : (
                 <>
                   {selectedRole === 'participant' && (
                     <div>
-                      <label className="block text-xs font-medium text-silver/85">Full Name</label>
+                      <label className="block text-xs font-medium text-silver/85">
+                        {t.fullName}
+                      </label>
                       <input
                         type="text"
                         required
-                        placeholder="Enter your full name"
+                        placeholder={t.fullNamePlaceholder}
                         value={name}
                         onChange={(e) => {
                           setName(e.target.value);
@@ -684,12 +666,12 @@ export function PublicLandingView() {
                   )}
                   <div>
                     <label className="block text-xs font-medium text-silver/85">
-                      {selectedRole === 'admin' ? 'Authorized Admin Email' : 'Email Address'}
+                      {selectedRole === 'admin' ? t.adminEmail : t.email}
                     </label>
                     <input
                       type="email"
                       required
-                      placeholder="Enter your email address"
+                      placeholder={t.emailPlaceholder}
                       value={email}
                       onChange={(e) => {
                         setEmail(e.target.value);
@@ -711,7 +693,7 @@ export function PublicLandingView() {
                 type="submit"
                 className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-sm font-semibold text-white shadow-lg transition hover:brightness-110"
               >
-                Continue as {selectedRole.toUpperCase()}
+                {t.continueBtn} {roleLabel(selectedRole)}
               </button>
             </form>
 
@@ -722,7 +704,7 @@ export function PublicLandingView() {
                   onClick={() => void loginWithGoogle()}
                   className="w-full rounded-xl border border-gold/30 bg-surface-secondary/80 py-2.5 text-xs font-medium text-gold-soft transition hover:bg-surface-elevated"
                 >
-                  Sign In with Google
+                  {t.googleSignIn}
                 </button>
               </div>
             )}

@@ -34,7 +34,7 @@ import { computeEventRankings, computeWeightedTotal } from '../utils/scoring';
 const STORAGE_KEY = 'christmas_2026_platform_state_v3';
 const SESSION_KEY = 'christmas_2026_active_session_v3';
 const SESSION_VER_KEY = 'christmas_2026_judge_session_ver_v3';
-const LANG_KEY = 'christmas_2026_lang_v1';
+const LANG_KEY = 'christmas_2026_lang_v2';
 
 export function getJudgeUserId(judge: Pick<JudgeProfile, 'id' | 'userId'>): string {
   return (judge.userId?.trim() || judge.id).toUpperCase();
@@ -130,11 +130,11 @@ function loadSavedSession(): SessionUser | null {
 function loadSavedLanguage(): AppLanguage {
   try {
     const raw = localStorage.getItem(LANG_KEY);
-    if (raw === 'en' || raw === 'ta' || raw === 'both') return raw;
+    if (raw === 'en' || raw === 'ta') return raw;
   } catch {
     // ignore
   }
-  return 'both';
+  return 'en';
 }
 
 interface PlatformContextValue {
@@ -257,13 +257,23 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const activeRole: UserRole = session?.role ?? 'public';
 
   const setLanguage = useCallback((next: AppLanguage) => {
-    setLanguageState(next);
+    const resolved: AppLanguage = next === 'ta' ? 'ta' : 'en';
+    setLanguageState(resolved);
     try {
-      localStorage.setItem(LANG_KEY, next);
+      localStorage.setItem(LANG_KEY, resolved);
+      document.documentElement.lang = resolved;
     } catch {
       // ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    try {
+      document.documentElement.lang = language === 'ta' ? 'ta' : 'en';
+    } catch {
+      // ignore
+    }
+  }, [language]);
 
   const pendingSyncCount = useMemo(
     () =>
@@ -350,7 +360,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [session, showToast, state.judges]);
 
-  // Core Firestore real-time listeners (reads events/{eventId} + legacy fallback)
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
 
@@ -495,7 +504,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Admin-only live audit_logs listener (keeps JSON backup & Audit view complete across devices)
   useEffect(() => {
     if (!isFirebaseConfigured || !db || activeRole !== 'admin') return;
     const q = query(collection(db, 'audit_logs'), orderBy('timestampIso', 'desc'), limit(500));
@@ -757,7 +765,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, showToast]
   );
 
-  // Batch-seed all 23 events as separate Firestore documents under events/{eventId}
   const syncEventsToCloud = useCallback(
     async (overrideList?: EventRecord[]) => {
       if (activeRole !== 'admin') return;

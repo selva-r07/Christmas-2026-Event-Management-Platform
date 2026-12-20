@@ -2,6 +2,7 @@ import {
   Activity,
   Award,
   Calendar,
+  Globe,
   LogOut,
   MonitorPlay,
   RefreshCw,
@@ -13,17 +14,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { AdminTabId } from '../types/christmas';
-import { LANG_OPTIONS } from '../utils/i18n';
-
-const ADMIN_NAV: { id: AdminTabId; label: string; icon: typeof Activity }[] = [
-  { id: 'monitoring', label: 'Live Monitoring', icon: Activity },
-  { id: 'events', label: '23 Events', icon: Calendar },
-  { id: 'registrations', label: 'Registrations', icon: Users },
-  { id: 'judges', label: 'Judges', icon: UserCheck },
-  { id: 'results', label: 'Results & Publish', icon: Award },
-  { id: 'governance', label: 'Audit & Emergency', icon: ShieldAlert },
-];
+import type { AdminTabId, UserRole } from '../types/christmas';
+import { getCommonUiText, getLangButtonLabel, getNextLanguage } from '../utils/i18n';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
@@ -41,6 +33,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pendingSyncCount,
   } = usePlatform();
 
+  const t = getCommonUiText(language);
+
+  const adminNav: { id: AdminTabId; label: string; icon: typeof Activity }[] = [
+    { id: 'monitoring', label: t.navMonitoring, icon: Activity },
+    { id: 'events', label: t.navEvents, icon: Calendar },
+    { id: 'registrations', label: t.navRegistrations, icon: Users },
+    { id: 'judges', label: t.navJudges, icon: UserCheck },
+    { id: 'results', label: t.navResults, icon: Award },
+    { id: 'governance', label: t.navGovernance, icon: ShieldAlert },
+  ];
+
+  const roleLabel = (role: UserRole) => {
+    if (role === 'admin') return t.roleAdmin;
+    if (role === 'judge') return t.roleJudge;
+    if (role === 'participant') return t.roleParticipant;
+    return t.rolePublic;
+  };
+
   return (
     <div className="relative z-10 min-h-screen">
       <header className="sticky top-0 z-40 border-b border-gold/18 bg-[#030908]/90 backdrop-blur-xl">
@@ -50,12 +60,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Sparkles className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <div className="festive-shimmer-text truncate font-display text-sm font-bold tracking-[0.12em] sm:text-base">
-                CHRISTMAS 2026
+              <div className="festive-shimmer-text truncate font-display text-sm font-bold tracking-[0.1em] sm:text-base">
+                {t.brandTitle}
               </div>
               <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-silver/70 sm:text-[11px]">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-                <span>{activeRole}</span>
+                <span>{roleLabel(activeRole)}</span>
                 <span>·</span>
                 <span className="truncate text-gold-soft/90">{session?.name}</span>
               </div>
@@ -63,27 +73,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Language switcher (desktop inline) */}
-            <div
-              className="hidden items-center rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5 md:flex"
-              role="group"
-              aria-label="Language"
+            {/* Single button: switches whole page between English (default) & Tamil */}
+            <button
+              type="button"
+              onClick={() => setLanguage(getNextLanguage(language))}
+              title={t.langToggleTitle}
+              className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-gold/40 bg-gold/15 px-3 py-1.5 text-xs font-bold text-gold-soft transition hover:bg-gold hover:text-[#04100c] active:scale-95"
             >
-              {LANG_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setLanguage(opt.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    language === opt.id
-                      ? 'bg-gold text-[#04100c]'
-                      : 'text-silver/75 hover:text-white'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+              <Globe className="h-3.5 w-3.5" />
+              <span>{getLangButtonLabel(language)}</span>
+            </button>
 
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold sm:inline-flex ${
@@ -104,12 +103,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Wifi className="h-3 w-3" />
               )}
               {!effectiveOnline
-                ? 'Offline'
+                ? t.offline
                 : isSyncing
-                ? 'Syncing…'
+                ? t.syncing
                 : pendingSyncCount > 0
-                ? `${pendingSyncCount} Pending`
-                : 'Synced'}
+                ? `${pendingSyncCount} ${t.pendingSuffix}`
+                : t.synced}
             </span>
 
             {activeRole !== 'judge' && (
@@ -119,49 +118,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-gold/30 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-gold-soft transition hover:border-gold/55 hover:bg-surface-elevated"
               >
                 <MonitorPlay className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Projector</span>
+                <span className="hidden sm:inline">{t.projector}</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => void logout()}
-              aria-label="Sign Out"
+              aria-label={t.signOut}
               className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-surface-secondary/80 px-3 py-1.5 text-xs font-semibold text-silver transition hover:border-rose-400/40 hover:text-white active:scale-95"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">{t.signOut}</span>
             </button>
-          </div>
-        </div>
-
-        {/* Compact language strip on mobile */}
-        <div className="flex items-center justify-end px-4 pb-2 md:hidden">
-          <div
-            className="flex items-center rounded-xl border border-white/12 bg-surface-secondary/80 p-0.5"
-            role="group"
-            aria-label="Language"
-          >
-            {LANG_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setLanguage(opt.id)}
-                className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold transition ${
-                  language === opt.id
-                    ? 'bg-gold text-[#04100c]'
-                    : 'text-silver/75 hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
           </div>
         </div>
 
         {activeRole === 'admin' && (
           <nav className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-4 pb-3 sm:px-6">
-            {ADMIN_NAV.map((item) => {
+            {adminNav.map((item) => {
               const Icon = item.icon;
               const active = adminTab === item.id;
               return (
@@ -186,7 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {systemControls.fullPlatformPause && (
         <div className="border-b border-rose-500/40 bg-rose-950/85 px-4 py-2 text-center text-xs font-semibold text-rose-200">
-          EMERGENCY PAUSE ACTIVE ({systemControls.pauseReason || 'Admin Pause'}) - Pending judging data stays safe on your device.
+          {t.emergencyPause} ({systemControls.pauseReason || t.emergencyDefaultReason}) - {t.emergencyPauseNote}
         </div>
       )}
 
