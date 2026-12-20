@@ -40,28 +40,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative z-10 min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-gold/18 bg-[#030908]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-gold/40 bg-gradient-to-br from-emerald-900/90 to-[#061812] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)]">
-              <Sparkles className="h-4.5 w-4.5" />
+      <header className="sticky top-0 z-40 border-b border-gold/18 bg-[#030908]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-gold/40 bg-gradient-to-br from-emerald-900/90 to-[#061812] text-gold shadow-[0_0_24px_rgba(226,190,90,0.2)] sm:h-10 sm:w-10">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <div className="festive-shimmer-text font-display text-sm font-bold tracking-[0.14em] sm:text-base">
+            <div className="min-w-0">
+              <div className="festive-shimmer-text truncate font-display text-sm font-bold tracking-[0.12em] sm:text-base">
                 CHRISTMAS 2026
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-silver/70">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-silver/70 sm:text-[11px]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                 <span>{activeRole}</span>
                 <span>·</span>
-                <span className="max-w-[140px] truncate text-gold-soft/90 sm:max-w-[260px]">
-                  {session?.name}
-                </span>
+                <span className="truncate text-gold-soft/90">{session?.name}</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold sm:inline-flex ${
                 !effectiveOnline
@@ -91,8 +89,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {activeRole !== 'judge' && (
               <button
+                type="button"
                 onClick={() => setProjectorMode(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-gold/30 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-gold-soft transition hover:border-gold/55 hover:bg-surface-elevated"
+                className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-gold/30 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-gold-soft transition hover:border-gold/55 hover:bg-surface-elevated"
               >
                 <MonitorPlay className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Projector</span>
@@ -100,11 +99,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             <button
+              type="button"
               onClick={() => void logout()}
-              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-surface-secondary/80 px-3 py-1.5 text-xs font-medium text-silver transition hover:border-rose-400/40 hover:text-white"
+              aria-label="Sign Out"
+              className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-surface-secondary/80 px-3 py-1.5 text-xs font-semibold text-silver transition hover:border-rose-400/40 hover:text-white active:scale-95"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </div>
@@ -117,6 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               return (
                 <button
                   key={item.id}
+                  type="button"
                   onClick={() => setAdminTab(item.id)}
                   className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                     active
@@ -135,7 +137,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {systemControls.fullPlatformPause && (
         <div className="border-b border-rose-500/40 bg-rose-950/85 px-4 py-2 text-center text-xs font-semibold text-rose-200">
-          EMERGENCY PAUSE ACTIVE ({systemControls.pauseReason || 'Admin Pause'}) — Pending judging data stays safe on your device.
+          EMERGENCY PAUSE ACTIVE ({systemControls.pauseReason || 'Admin Pause'}) - Pending judging data stays safe on your device.
         </div>
       )}
 
