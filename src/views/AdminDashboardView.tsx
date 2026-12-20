@@ -197,7 +197,7 @@ export function AdminDashboardView() {
               checked={resetOpts.clearEvents}
               onChange={(e) => setResetOpts({ ...resetOpts, clearEvents: e.target.checked })}
             />
-            Clear all Events (Uncheck to keep the 23 official events)
+            Clear all Events (Uncheck to keep all {events.length} events)
           </label>
           <label className="flex items-center gap-2">
             <input

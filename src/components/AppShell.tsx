@@ -27,13 +27,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     language,
     setLanguage,
     logout,
+    events,
     systemControls,
     effectiveOnline,
     isSyncing,
     pendingSyncCount,
   } = usePlatform();
 
-  const t = getCommonUiText(language);
+  const t = getCommonUiText(language, events.length);
 
   const adminNav: { id: AdminTabId; label: string; icon: typeof Activity }[] = [
     { id: 'monitoring', label: t.navMonitoring, icon: Activity },
@@ -73,7 +74,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Single button: switches whole page between English (default) & Tamil */}
             <button
               type="button"
               onClick={() => setLanguage(getNextLanguage(language))}
@@ -129,7 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-surface-secondary/80 px-3 py-1.5 text-xs font-semibold text-silver transition hover:border-rose-400/40 hover:text-white active:scale-95"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.signOut}</span>
+              <span>{t.signOut}</span>
             </button>
           </div>
         </div>

@@ -94,6 +94,7 @@ export function RegistrationsView() {
         EventName: evt?.name ?? r.eventName ?? r.eventId,
         EventNameTa: evt?.nameTa ?? r.eventNameTa ?? '',
         Type: r.participationType,
+        Gender: r.gender || '',
         TeamName: r.teamName || '',
         ParticipantName: r.participantName,
         Email: r.participantEmail,
@@ -112,6 +113,11 @@ export function RegistrationsView() {
     );
     showToast(`Exported ${rows.length} registration(s) to Excel.`, 'success');
   };
+
+  const allEventsLabel =
+    language === 'ta'
+      ? `அனைத்து ${events.length} போட்டிகளும்`
+      : `All ${events.length} Events`;
 
   return (
     <div className="space-y-6">
@@ -241,7 +247,7 @@ export function RegistrationsView() {
           onChange={(e) => setEventFilter(e.target.value)}
           className="max-w-xs rounded-xl border border-white/12 bg-surface-secondary px-3 py-2 text-xs text-white"
         >
-          <option value="all">All 23 Events</option>
+          <option value="all">{allEventsLabel}</option>
           {sortedEvents.map((ev) => (
             <option key={ev.id} value={ev.id}>
               #{String(ev.eventNumber).padStart(2, '0')} {formatEventName(ev, language)}
@@ -318,6 +324,9 @@ export function RegistrationsView() {
                   </div>
                   <div className="text-[11px] text-silver/70">
                     {reg.participantEmail} · {reg.phone}
+                    {reg.gender && (
+                      <span className="ml-2 uppercase text-silver/60">({reg.gender})</span>
+                    )}
                     {reg.teamMembers && reg.teamMembers.length > 0 && (
                       <span className="ml-2 text-gold-soft">
                         Members: {reg.teamMembers.map((m) => m.name).join(', ')}

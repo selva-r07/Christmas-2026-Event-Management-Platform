@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { SnowfallCanvas } from './components/SnowfallCanvas';
 import { ToastBar } from './components/ToastBar';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
+import { getIntroUiText } from './utils/i18n';
 import { AdminDashboardView } from './views/AdminDashboardView';
 import { AdminGovernanceView } from './views/AdminGovernanceView';
 import { EventsManagerView } from './views/EventsManagerView';
@@ -81,7 +82,8 @@ interface Shockwave {
 }
 
 function ChristmasCosmicIntro() {
-  const { projectorMode } = usePlatform();
+  const { projectorMode, events, language } = usePlatform();
+  const introText = getIntroUiText(language, events.length);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [playKey, setPlayKey] = useState(0);
 
@@ -101,7 +103,6 @@ function ChristmasCosmicIntro() {
   const [impacted, setImpacted] = useState(false);
   const [fading, setFading] = useState(false);
 
-  // Allow Header "Replay Intro" button to trigger intro anytime
   useEffect(() => {
     const onReplay = () => {
       setImpacted(false);
@@ -357,20 +358,20 @@ function ChristmasCosmicIntro() {
           </div>
         </div>
 
-        <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.45em] text-emerald-300">
-          Official Celebration Portal
+        <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.35em] text-emerald-300">
+          {introText.badge}
         </p>
 
-        <h1 className="festive-shimmer-text mt-2 font-display text-4xl font-bold tracking-[0.2em] sm:text-6xl md:text-7xl">
-          CHRISTMAS 2026
+        <h1 className="festive-shimmer-text mt-2 font-display text-4xl font-bold tracking-[0.16em] sm:text-6xl md:text-7xl">
+          {introText.title}
         </h1>
 
         <div className="mt-4 flex items-center gap-3">
-          <span className="h-px w-10 bg-gradient-to-r from-transparent to-gold" />
-          <span className="text-xs font-medium uppercase tracking-[0.3em] text-gold-soft">
-            23 Events · Live Judging · Instant Entry
+          <span className="hidden h-px w-10 bg-gradient-to-r from-transparent to-gold sm:block" />
+          <span className="text-xs font-medium uppercase tracking-[0.22em] text-gold-soft">
+            {introText.subtitle}
           </span>
-          <span className="h-px w-10 bg-gradient-to-l from-transparent to-gold" />
+          <span className="hidden h-px w-10 bg-gradient-to-l from-transparent to-gold sm:block" />
         </div>
 
         <div className="mt-8 h-0.5 w-52 overflow-hidden rounded-full bg-white/10">
@@ -386,7 +387,7 @@ function ChristmasCosmicIntro() {
         onClick={dismiss}
         className="relative z-10 mt-10 rounded-full border border-white/15 bg-black/45 px-5 py-1.5 text-[11px] uppercase tracking-widest text-silver/80 backdrop-blur-sm transition hover:border-gold/50 hover:text-gold"
       >
-        Skip Intro
+        {introText.skip}
       </button>
     </div>
   );

@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import type { UserRole } from '../types/christmas';
+import type { GenderCategory, UserRole } from '../types/christmas';
 import {
   eventMatchesSearch,
   formatEventDescription,
@@ -51,8 +51,8 @@ export function PublicLandingView() {
     setProjectorMode,
   } = usePlatform();
 
-  const t = getPublicUiText(language);
-  const common = getCommonUiText(language);
+  const t = getPublicUiText(language, events.length);
+  const common = getCommonUiText(language, events.length);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<Exclude<UserRole, 'public'>>('participant');
@@ -181,6 +181,19 @@ export function PublicLandingView() {
     return 'bg-silver/45';
   };
 
+  const getGenderLabel = (cat?: GenderCategory) => {
+    const isTa = language === 'ta';
+    if (cat === 'boys') return isTa ? 'ஆண்கள் மட்டும்' : 'Boys / Men Only';
+    if (cat === 'girls') return isTa ? 'பெண்கள் மட்டும்' : 'Girls / Women Only';
+    return isTa ? 'அனைவருக்கும்' : 'Open / All';
+  };
+
+  const getGenderChipClass = (cat?: GenderCategory) => {
+    if (cat === 'boys') return 'border-sky-500/35 bg-sky-950/75 text-sky-300';
+    if (cat === 'girls') return 'border-pink-500/35 bg-pink-950/75 text-pink-300';
+    return 'border-white/12 bg-white/5 text-silver/75';
+  };
+
   const roleLabel = (r: Exclude<UserRole, 'public'>) => {
     if (r === 'admin') return common.roleAdmin;
     if (r === 'judge') return common.roleJudge;
@@ -214,7 +227,6 @@ export function PublicLandingView() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {/* Single button: switches whole page between English (default) & Tamil */}
             <button
               type="button"
               onClick={() => setLanguage(getNextLanguage(language))}
@@ -500,14 +512,23 @@ export function PublicLandingView() {
                 className="festive-card spotlight-card flex flex-col justify-between rounded-2xl p-5 hover:-translate-y-0.5"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold tracking-wider text-gold">
                       {t.eventTag} {String(evt.eventNumber).padStart(2, '0')}
                     </span>
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300">
-                      {getModeLabel(evt.participationType, language)}
-                      {evt.participationType === 'team' ? ` · ${t.max} ${evt.maxTeamSize}` : ''}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getGenderChipClass(
+                          evt.genderCategory
+                        )}`}
+                      >
+                        {getGenderLabel(evt.genderCategory)}
+                      </span>
+                      <span className="rounded-full border border-emerald-500/30 bg-emerald-950/75 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-emerald-300">
+                        {getModeLabel(evt.participationType, language)}
+                        {evt.participationType === 'team' ? ` · ${t.max} ${evt.maxTeamSize}` : ''}
+                      </span>
+                    </div>
                   </div>
                   <h4 className="mt-2.5 text-base font-semibold leading-snug text-white">
                     {formatEventName(evt, language)}

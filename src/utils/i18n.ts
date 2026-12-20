@@ -116,6 +116,18 @@ export function getAttendanceLabel(status: AttendanceStatus | undefined, lang: A
   return ta ? 'குறிக்கப்படவில்லை' : 'Unmarked';
 }
 
+export function getIntroUiText(lang: AppLanguage, eventCount = 23) {
+  const isTa = resolveUiLang(lang) === 'ta';
+  return {
+    badge: isTa ? 'அதிகாரப்பூர்வ கொண்டாட்டத் தளம்' : 'Official Celebration Portal',
+    title: isTa ? 'கிறிஸ்துமஸ் 2026' : 'CHRISTMAS 2026',
+    subtitle: isTa
+      ? `${eventCount} போட்டிகள் · நேரடி மதிப்பீடு · உடனடி பதிவு`
+      : `${eventCount} ${eventCount === 1 ? 'Event' : 'Events'} · Live Judging · Instant Entry`,
+    skip: isTa ? 'தவிர்க்கவும்' : 'Skip Intro',
+  };
+}
+
 const COMMON_TEXT_EN = {
   brandTitle: 'CHRISTMAS 2026',
   langToggleTitle: 'Switch page to Tamil',
@@ -124,7 +136,7 @@ const COMMON_TEXT_EN = {
   roleJudge: 'Judge',
   roleAdmin: 'Admin',
   navMonitoring: 'Live Monitoring',
-  navEvents: '23 Events',
+  navEvents: 'Events',
   navRegistrations: 'Registrations',
   navJudges: 'Judges',
   navResults: 'Results & Publish',
@@ -148,7 +160,7 @@ const COMMON_TEXT_TA: typeof COMMON_TEXT_EN = {
   roleJudge: 'நடுவர்',
   roleAdmin: 'அட்மின்',
   navMonitoring: 'நேரடி கண்காணிப்பு',
-  navEvents: '23 போட்டிகள்',
+  navEvents: 'போட்டிகள்',
   navRegistrations: 'பதிவுகள்',
   navJudges: 'நடுவர்கள்',
   navResults: 'முடிவுகள் & வெளியீடு',
@@ -164,8 +176,15 @@ const COMMON_TEXT_TA: typeof COMMON_TEXT_EN = {
   emergencyPauseNote: 'நிலுவையில் உள்ள மதிப்பெண்கள் உங்கள் போனில் பாதுகாப்பாக உள்ளன.',
 };
 
-export function getCommonUiText(lang: AppLanguage): typeof COMMON_TEXT_EN {
-  return resolveUiLang(lang) === 'ta' ? COMMON_TEXT_TA : COMMON_TEXT_EN;
+export function getCommonUiText(lang: AppLanguage, eventCount = 23): typeof COMMON_TEXT_EN {
+  const isTa = resolveUiLang(lang) === 'ta';
+  const base = isTa ? COMMON_TEXT_TA : COMMON_TEXT_EN;
+  return {
+    ...base,
+    navEvents: isTa
+      ? `${eventCount} போட்டிகள்`
+      : `${eventCount} ${eventCount === 1 ? 'Event' : 'Events'}`,
+  };
 }
 
 const PUBLIC_TEXT_EN = {
@@ -178,7 +197,7 @@ const PUBLIC_TEXT_EN = {
   defaultPauseReason: 'Platform temporarily paused by Admin.',
   defaultRegClosedReason: 'All event registrations are closed by Admin.',
   heroBadgeClosed: 'Registrations Currently Closed',
-  heroBadgeOpen: 'Official 23-Event Programme',
+  heroBadgeOpen: 'Official Events Programme',
   heroTitle: 'Christmas 2026',
   heroDesc:
     'Direct instant registration with zero waiting, live Judge attendance & scoring synced across devices, and verified official winners on screen.',
@@ -196,7 +215,7 @@ const PUBLIC_TEXT_EN = {
   resultsHeading: 'Published Official Results',
   noResults: 'Official winners will appear here as soon as the Admin publishes each event.',
   eventTag: 'EVENT',
-  eventsHeading: '23 Official Events Programme',
+  eventsHeading: 'Official Events Programme',
   searchPlaceholder: 'Search events...',
   filterAll: 'All',
   filterOpen: 'Open',
@@ -241,7 +260,7 @@ const PUBLIC_TEXT_TA: typeof PUBLIC_TEXT_EN = {
   defaultPauseReason: 'அட்மினால் தளம் தற்காலிகமாக நிறுத்தப்பட்டுள்ளது.',
   defaultRegClosedReason: 'அனைத்துப் போட்டிப் பதிவுகளும் அட்மினால் மூடப்பட்டுள்ளன.',
   heroBadgeClosed: 'பதிவுகள் தற்போது மூடப்பட்டுள்ளன',
-  heroBadgeOpen: 'அதிகாரப்பூர்வ 23 போட்டிகள்',
+  heroBadgeOpen: 'அதிகாரப்பூர்வ போட்டிகள்',
   heroTitle: 'கிறிஸ்துமஸ் 2026',
   heroDesc:
     'காத்திருப்பின்றி நேரடிப் பதிவு, அனைத்து போன்களிலும் இணைக்கப்படும் வருகை மற்றும் மதிப்பீடு, உடனுக்குடன் அதிகாரப்பூர்வ முடிவுகள்.',
@@ -259,7 +278,7 @@ const PUBLIC_TEXT_TA: typeof PUBLIC_TEXT_EN = {
   resultsHeading: 'வெளியிடப்பட்ட முடிவுகள்',
   noResults: 'அட்மின் முடிவுகளை வெளியிட்டவுடன் வெற்றியாளர்கள் இங்கே காட்டப்படுவார்கள்.',
   eventTag: 'போட்டி',
-  eventsHeading: '23 அதிகாரப்பூர்வ போட்டிகள்',
+  eventsHeading: 'அதிகாரப்பூர்வ போட்டிகள்',
   searchPlaceholder: 'போட்டிகளைத் தேடுக...',
   filterAll: 'அனைத்தும்',
   filterOpen: 'திறந்தவை',
@@ -294,8 +313,18 @@ const PUBLIC_TEXT_TA: typeof PUBLIC_TEXT_EN = {
   errNameMissing: 'உங்கள் முழுப் பெயரை உள்ளிடவும்.',
 };
 
-export function getPublicUiText(lang: AppLanguage): typeof PUBLIC_TEXT_EN {
-  return resolveUiLang(lang) === 'ta' ? PUBLIC_TEXT_TA : PUBLIC_TEXT_EN;
+export function getPublicUiText(lang: AppLanguage, eventCount = 23): typeof PUBLIC_TEXT_EN {
+  const isTa = resolveUiLang(lang) === 'ta';
+  const base = isTa ? PUBLIC_TEXT_TA : PUBLIC_TEXT_EN;
+  return {
+    ...base,
+    heroBadgeOpen: isTa
+      ? `அதிகாரப்பூர்வ ${eventCount} போட்டிகள்`
+      : `Official ${eventCount}-Event Programme`,
+    eventsHeading: isTa
+      ? `${eventCount} அதிகாரப்பூர்வ போட்டிகள்`
+      : `${eventCount} Official Events Programme`,
+  };
 }
 
 const PARTICIPANT_TEXT_EN = {

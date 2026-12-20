@@ -5,6 +5,7 @@ import type { EmergencyFunctionKey } from '../types/christmas';
 
 export function AdminGovernanceView() {
   const {
+    events,
     systemControls,
     auditLogs,
     toggleFunctionStop,
@@ -109,7 +110,7 @@ export function AdminGovernanceView() {
           <div>
             <h3 className="font-display text-base font-bold text-white">Backup &amp; Recovery Snapshot</h3>
             <p className="text-xs text-text-secondary">
-              Export a complete JSON snapshot of all 23 events, registrations, judge evaluations, and audit logs.
+              Export a complete JSON snapshot of all {events.length} events, registrations, judge evaluations, and audit logs.
             </p>
           </div>
         </div>
