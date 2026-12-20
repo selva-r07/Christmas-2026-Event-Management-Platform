@@ -41,6 +41,7 @@ const STORAGE_KEY = 'christmas_2026_platform_state_v3';
 const SESSION_KEY = 'christmas_2026_active_session_v3';
 const SESSION_VER_KEY = 'christmas_2026_judge_session_ver_v3';
 const LANG_KEY = 'christmas_2026_lang_v2';
+const OFFLINE_DB_NAME = 'christmas_2026_offline_judging';
 
 export function getJudgeUserId(judge: Pick<JudgeProfile, 'id' | 'userId'>): string {
   return (judge.userId?.trim() || judge.id).toUpperCase();
@@ -74,6 +75,53 @@ function pickEvaluationWinner(local: JudgeEvaluation, remote: JudgeEvaluation): 
   return remote.syncStatus === 'server-confirmed' ? remote : local;
 }
 
+function deleteLocalEvaluationsById(ids: string[]): void {
+  if (ids.length === 0 || typeof indexedDB === 'undefined') return;
+
+  const runDelete = () => {
+    try {
+      const req = indexedDB.open(OFFLINE_DB_NAME);
+      req.onsuccess = () => {
+        const idb = req.result;
+        try {
+          if (!idb.objectStoreNames.contains('evaluations')) {
+            idb.close();
+            return;
+          }
+          const tx = idb.transaction('evaluations', 'readwrite');
+          const store = tx.objectStore('evaluations');
+          for (const id of ids) {
+            store.delete(id);
+          }
+          tx.oncomplete = () => idb.close();
+          tx.onerror = () => idb.close();
+        } catch {
+          idb.close();
+        }
+      };
+      req.onerror = () => undefined;
+    } catch {
+      // ignore IndexedDB errors
+    }
+  };
+
+  const idbWithList = indexedDB as IDBFactory & {
+    databases?: () => Promise<Array<{ name?: string }>>;
+  };
+  if (typeof idbWithList.databases === 'function') {
+    void idbWithList
+      .databases()
+      .then((list) => {
+        if (list.some((d) => d.name === OFFLINE_DB_NAME)) {
+          runDelete();
+        }
+      })
+      .catch(() => undefined);
+  } else {
+    runDelete();
+  }
+}
+
 interface PersistedState {
   events: EventRecord[];
   registrations: ParticipantRegistration[];
@@ -82,6 +130,18 @@ interface PersistedState {
   announcements: Announcement[];
   auditLogs: AuditLogEntry[];
   systemControls: SystemControls;
+}
+
+function createEmptyPersistedState(): PersistedState {
+  return {
+    events: createOfficial23Events(),
+    registrations: [],
+    judges: createInitialJudges(),
+    results: {},
+    announcements: [],
+    auditLogs: [],
+    systemControls: INITIAL_SYSTEM_CONTROLS,
+  };
 }
 
 function loadInitialState(): PersistedState {
@@ -109,15 +169,7 @@ function loadInitialState(): PersistedState {
   } catch {
     // fallback to official poster defaults
   }
-  return {
-    events: createOfficial23Events(),
-    registrations: [],
-    judges: createInitialJudges(),
-    results: {},
-    announcements: [],
-    auditLogs: [],
-    systemControls: INITIAL_SYSTEM_CONTROLS,
-  };
+  return createEmptyPersistedState();
 }
 
 function loadSavedSession(): SessionUser | null {
@@ -269,6 +321,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const evaluationsRef = useRef(evaluations);
   const syncInFlightRef = useRef(false);
   const retryDelayRef = useRef(5000);
+  const skipNextPersistRef = useRef(false);
   const legacyEventsRef = useRef<EventRecord[]>([]);
   const atomicEventsRef = useRef<EventRecord[]>([]);
   const legacyRegsRef = useRef<ParticipantRegistration[]>([]);
@@ -320,12 +373,81 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   }, [toast]);
 
   useEffect(() => {
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore quota errors
     }
   }, [state]);
+
+  // Keep open Projector and other tabs in sync when localStorage is cleared or updated
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null) {
+        skipNextPersistRef.current = true;
+        legacyEventsRef.current = [];
+        atomicEventsRef.current = [];
+        legacyRegsRef.current = [];
+        atomicRegsRef.current = [];
+        setState(createEmptyPersistedState());
+        setEvaluations([]);
+        setSession(null);
+        setLanguageState('en');
+        return;
+      }
+
+      if (e.key === STORAGE_KEY) {
+        skipNextPersistRef.current = true;
+        if (!e.newValue) {
+          legacyEventsRef.current = [];
+          atomicEventsRef.current = [];
+          legacyRegsRef.current = [];
+          atomicRegsRef.current = [];
+          setState(createEmptyPersistedState());
+          setEvaluations([]);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(e.newValue) as Partial<PersistedState>;
+          const nextRegs = Array.isArray(parsed.registrations) ? parsed.registrations : [];
+          if (nextRegs.length === 0) {
+            legacyRegsRef.current = [];
+            atomicRegsRef.current = [];
+          }
+          setState((prev) => ({
+            ...prev,
+            events:
+              Array.isArray(parsed.events) && parsed.events.length > 0
+                ? parsed.events
+                : prev.events,
+            registrations: nextRegs,
+            judges:
+              Array.isArray(parsed.judges) && parsed.judges.length > 0
+                ? parsed.judges
+                : prev.judges,
+            results:
+              parsed.results && typeof parsed.results === 'object' ? parsed.results : {},
+            announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+            auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+            systemControls: parsed.systemControls || prev.systemControls,
+          }));
+        } catch {
+          // ignore malformed storage updates
+        }
+      } else if (e.key === LANG_KEY) {
+        setLanguageState(e.newValue === 'ta' ? 'ta' : 'en');
+      } else if (e.key === SESSION_KEY) {
+        setSession(loadSavedSession());
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     try {
@@ -389,14 +511,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const mergeEvents = () => {
       if (legacyEventsRef.current.length === 0 && atomicEventsRef.current.length === 0) return;
-      setState((prev) => {
-        const map = new Map<string, EventRecord>();
-        for (const e of prev.events) map.set(e.id, e);
-        for (const e of legacyEventsRef.current) map.set(e.id, e);
-        for (const e of atomicEventsRef.current) map.set(e.id, e);
-        const list = Array.from(map.values()).sort((a, b) => a.eventNumber - b.eventNumber);
-        return { ...prev, events: upgradePlaceholderEvents(list).events };
-      });
+      const map = new Map<string, EventRecord>();
+      for (const e of legacyEventsRef.current) map.set(e.id, e);
+      for (const e of atomicEventsRef.current) map.set(e.id, e);
+      const list = Array.from(map.values()).sort((a, b) => a.eventNumber - b.eventNumber);
+      setState((prev) => ({ ...prev, events: upgradePlaceholderEvents(list).events }));
     };
 
     const mergeRegistrations = () => {
@@ -412,11 +531,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubLegacyEvents = onSnapshot(
       doc(db, 'platform_config', 'events'),
       (snap) => {
-        const data = snap.data() as { list?: EventRecord[] } | undefined;
-        if (Array.isArray(data?.list) && data.list.length > 0) {
-          legacyEventsRef.current = data.list;
-          mergeEvents();
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            legacyEventsRef.current = [];
+            mergeEvents();
+          }
+          return;
         }
+        const data = snap.data() as { list?: EventRecord[] } | undefined;
+        legacyEventsRef.current = Array.isArray(data?.list) ? data.list : [];
+        mergeEvents();
       },
       () => undefined
     );
@@ -424,8 +548,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubAtomicEvents = onSnapshot(
       collection(db, 'events'),
       (snap) => {
-        if (snap.empty) return;
+        if (snap.metadata.fromCache && snap.empty) return;
         atomicEventsRef.current = snap.docs.map((d) => d.data() as EventRecord);
+        if (atomicEventsRef.current.length === 0 && legacyEventsRef.current.length === 0) {
+          return;
+        }
         mergeEvents();
       },
       () => undefined
@@ -445,11 +572,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubLegacyRegs = onSnapshot(
       doc(db, 'platform_config', 'registrations'),
       (snap) => {
-        const data = snap.data() as { list?: ParticipantRegistration[] } | undefined;
-        if (Array.isArray(data?.list)) {
-          legacyRegsRef.current = data.list;
-          mergeRegistrations();
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            legacyRegsRef.current = [];
+            mergeRegistrations();
+          }
+          return;
         }
+        const data = snap.data() as { list?: ParticipantRegistration[] } | undefined;
+        legacyRegsRef.current = Array.isArray(data?.list) ? data.list : [];
+        mergeRegistrations();
       },
       () => undefined
     );
@@ -457,7 +589,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubAtomicRegs = onSnapshot(
       collection(db, 'registrations'),
       (snap) => {
-        if (snap.empty && legacyRegsRef.current.length > 0) return;
+        if (snap.metadata.fromCache && snap.empty && atomicRegsRef.current.length > 0) return;
         atomicRegsRef.current = snap.docs.map((d) => d.data() as ParticipantRegistration);
         mergeRegistrations();
       },
@@ -467,10 +599,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubAnnouncements = onSnapshot(
       doc(db, 'platform_config', 'announcements'),
       (snap) => {
-        const data = snap.data() as { list?: Announcement[] } | undefined;
-        if (Array.isArray(data?.list)) {
-          setState((prev) => ({ ...prev, announcements: data.list! }));
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            setState((prev) => ({ ...prev, announcements: [] }));
+          }
+          return;
         }
+        const data = snap.data() as { list?: Announcement[] } | undefined;
+        setState((prev) => ({
+          ...prev,
+          announcements: Array.isArray(data?.list) ? data.list : [],
+        }));
       },
       () => undefined
     );
@@ -478,10 +617,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubResults = onSnapshot(
       doc(db, 'platform_config', 'results'),
       (snap) => {
-        const data = snap.data() as { map?: Record<string, EventResultRecord> } | undefined;
-        if (data?.map && typeof data.map === 'object') {
-          setState((prev) => ({ ...prev, results: data.map! }));
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            setState((prev) => ({ ...prev, results: {} }));
+          }
+          return;
         }
+        const data = snap.data() as { map?: Record<string, EventResultRecord> } | undefined;
+        const nextMap = data?.map && typeof data.map === 'object' ? data.map : {};
+        setState((prev) => ({ ...prev, results: nextMap }));
       },
       () => undefined
     );
@@ -501,9 +645,25 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       collection(db, 'evaluations'),
       (snap) => {
         const remoteEvals = snap.docs.map((d) => d.data() as JudgeEvaluation);
+        const remoteIds = new Set(remoteEvals.map((e) => e.id));
+        const isServerSnapshot = !snap.metadata.fromCache;
+        const deletedIds: string[] = [];
+
         setEvaluations((prev) => {
           const merged = new Map<string, JudgeEvaluation>();
-          for (const local of prev) merged.set(local.id, local);
+          for (const local of prev) {
+            const isUnsynced =
+              local.syncStatus === 'sync-pending' ||
+              local.syncStatus === 'sync-failed' ||
+              (local.syncStatus === 'local-only' && !local.serverSyncedAtIso);
+
+            if (isServerSnapshot && !isUnsynced && !remoteIds.has(local.id)) {
+              deletedIds.push(local.id);
+              continue;
+            }
+            merged.set(local.id, local);
+          }
+
           for (const remote of remoteEvals) {
             const existing = merged.get(remote.id);
             const winner = existing ? pickEvaluationWinner(existing, remote) : remote;
@@ -511,6 +671,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
             if (winner === remote) {
               void saveEvaluationToIndexedDB(remote).catch(() => undefined);
             }
+          }
+
+          if (deletedIds.length > 0) {
+            deleteLocalEvaluationsById(deletedIds);
           }
           return Array.from(merged.values());
         });
@@ -538,6 +702,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       q,
       (snap) => {
         const remoteLogs = snap.docs.map((d) => d.data() as AuditLogEntry);
+        if (!snap.metadata.fromCache) {
+          setState((prev) => ({
+            ...prev,
+            auditLogs: remoteLogs.slice(0, 500),
+          }));
+          return;
+        }
         if (remoteLogs.length === 0) return;
         setState((prev) => {
           const map = new Map<string, AuditLogEntry>();
