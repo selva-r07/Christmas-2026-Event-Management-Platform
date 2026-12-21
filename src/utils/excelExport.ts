@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type {
   EventRecord,
   EventResultRecord,
@@ -16,6 +15,15 @@ type EventWithManualResults = EventRecord & {
     thirdPlaceName?: string;
   };
 };
+
+// Dynamic import keeps SheetJS out of the initial mobile/public bundle
+const loadXlsx = () => import('xlsx');
+
+// Neutralize free-text cells that start with spreadsheet formula characters
+function safeExcelText(value: string): string {
+  if (!value || value === '-') return value;
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
 
 function getWinnerRegistrationIdsByEvent(
   events: EventRecord[],
@@ -44,15 +52,17 @@ function getWinnerRegistrationIdsByEvent(
   return winnersByEvent;
 }
 
-export function exportAllWinnersExcel(
+export async function exportAllWinnersExcel(
   events: EventRecord[],
   results: Record<string, EventResultRecord>,
   registrations: ParticipantRegistration[]
 ) {
+  const XLSX = await loadXlsx();
+  const sortedEvents = [...events].sort((a, b) => a.eventNumber - b.eventNumber);
   const regById = new Map(registrations.map((r) => [r.id, r]));
   const rows: Record<string, string | number>[] = [];
 
-  for (const ev of events as EventWithManualResults[]) {
+  for (const ev of sortedEvents as EventWithManualResults[]) {
     const manual = ev.manualResults;
 
     if (manual?.firstPlaceId || manual?.secondPlaceId || manual?.thirdPlaceId) {
@@ -68,10 +78,13 @@ export function exportAllWinnersExcel(
         rows.push({
           'Event #': ev.eventNumber,
           'Event Name': ev.name,
+          'Event Name (Tamil)': ev.nameTa || '-',
           Rank: s.rank,
           'Registration ID': reg?.referenceId || s.id,
-          'Winner Name / Team': s.name || reg?.teamName || reg?.participantName || s.id,
-          Email: reg?.participantEmail || '-',
+          'Winner Name / Team': safeExcelText(
+            s.name || reg?.teamName || reg?.participantName || s.id
+          ),
+          Email: safeExcelText(reg?.participantEmail || '-'),
           Phone: reg?.phone || '-',
           Source: 'Admin Direct Entry',
         });
@@ -84,10 +97,11 @@ export function exportAllWinnersExcel(
           rows.push({
             'Event #': ev.eventNumber,
             'Event Name': ev.name,
+            'Event Name (Tamil)': ev.nameTa || '-',
             Rank: r.rank,
             'Registration ID': r.referenceId,
-            'Winner Name / Team': r.displayName,
-            Email: reg?.participantEmail || '-',
+            'Winner Name / Team': safeExcelText(r.displayName),
+            Email: safeExcelText(reg?.participantEmail || '-'),
             Phone: reg?.phone || '-',
             Source: `Judge Score (${r.averageScore}/${r.maxPossibleScore})`,
           });
@@ -104,31 +118,41 @@ export function exportAllWinnersExcel(
   XLSX.writeFile(wb, 'Christmas2026_All_Events_Winners.xlsx');
 }
 
-export function exportAllParticipantsExcel(
+export async function exportAllParticipantsExcel(
   events: EventRecord[],
   results: Record<string, EventResultRecord>,
   registrations: ParticipantRegistration[]
 ) {
+  const XLSX = await loadXlsx();
   const eventMap = new Map(events.map((e) => [e.id, e]));
   const winnersByEvent = getWinnerRegistrationIdsByEvent(events, results);
 
   // Exclude anyone who won 1st, 2nd, or 3rd place in their event
-  const nonWinnerParticipants = registrations.filter((r) => {
-    const winnerSet = winnersByEvent.get(r.eventId);
-    return !winnerSet?.has(r.id);
-  });
+  const nonWinnerParticipants = registrations
+    .filter((r) => {
+      const winnerSet = winnersByEvent.get(r.eventId);
+      return !winnerSet?.has(r.id);
+    })
+    .sort((a, b) => {
+      const evA = eventMap.get(a.eventId)?.eventNumber ?? 999;
+      const evB = eventMap.get(b.eventId)?.eventNumber ?? 999;
+      return evA - evB;
+    });
 
   const rows = nonWinnerParticipants.map((r) => {
     const ev = eventMap.get(r.eventId);
     return {
-      'Event #': ev?.eventNumber ?? '-',
-      'Event Name': ev?.name || r.eventId,
+      'Event #': ev?.eventNumber ?? r.eventNumber ?? '-',
+      'Event Name': ev?.name || r.eventName || r.eventId,
+      'Event Name (Tamil)': ev?.nameTa || r.eventNameTa || '-',
       'Reference ID': r.referenceId,
       Type: r.participationType,
-      'Participant Name': r.participantName,
-      'Team Name': r.teamName || '-',
-      Email: r.participantEmail,
+      Gender: r.gender || '-',
+      'Participant Name': safeExcelText(r.participantName),
+      'Team Name': safeExcelText(r.teamName || '-'),
+      Email: safeExcelText(r.participantEmail),
       Phone: r.phone,
+      Attendance: r.attendanceStatus || 'unmarked',
       Status: r.status,
       'Registered At': r.createdAtIso,
     };
@@ -142,18 +166,19 @@ export function exportAllParticipantsExcel(
   XLSX.writeFile(wb, 'Christmas2026_All_Events_Participants_Only.xlsx');
 }
 
-export function exportEventResultsExcel(
+export async function exportEventResultsExcel(
   event: EventRecord,
   result: EventResultRecord,
   evaluations: JudgeEvaluation[],
   registrations: ParticipantRegistration[]
 ) {
+  const XLSX = await loadXlsx();
   const wb = XLSX.utils.book_new();
 
   const summaryRows = result.rankings.map((r) => ({
     Rank: r.rank,
     'Registration ID': r.referenceId,
-    'Participant / Team': r.displayName,
+    'Participant / Team': safeExcelText(r.displayName),
     'Average Score': r.averageScore,
     'Max Score': r.maxPossibleScore,
     'Judges Count': r.judgeCount,
@@ -169,13 +194,15 @@ export function exportEventResultsExcel(
       const reg = regById.get(e.registrationId);
       return {
         'Registration ID': reg?.referenceId || e.registrationId,
-        'Participant / Team': reg?.teamName || reg?.participantName || 'Unknown',
-        Judge: e.judgeName,
-        'Judge Email': e.judgeEmail,
+        'Participant / Team': safeExcelText(
+          reg?.teamName || reg?.participantName || 'Unknown'
+        ),
+        Judge: safeExcelText(e.judgeName),
+        'Judge Email': safeExcelText(e.judgeEmail),
         'Total Score': e.totalScore,
         'Max Score': e.maxPossibleScore,
         'Sync State': e.syncStatus,
-        Remarks: e.remarks,
+        Remarks: safeExcelText(e.remarks),
         'Synced At': e.serverSyncedAtIso || 'Pending',
       };
     });
@@ -186,23 +213,31 @@ export function exportEventResultsExcel(
   XLSX.writeFile(wb, safeName);
 }
 
-export function exportRegistrationsExcel(
+export async function exportRegistrationsExcel(
   events: EventRecord[],
   registrations: ParticipantRegistration[]
 ) {
+  const XLSX = await loadXlsx();
   const eventMap = new Map(events.map((e) => [e.id, e]));
-  const rows = registrations.map((r) => ({
-    'Reference ID': r.referenceId,
-    Event: eventMap.get(r.eventId)?.name || r.eventId,
-    Type: r.participationType,
-    'Participant Name': r.participantName,
-    'Team Name': r.teamName || '-',
-    Email: r.participantEmail,
-    Phone: r.phone,
-    Status: r.status,
-    'Reviewed By': r.reviewedBy || '-',
-    'Created At': r.createdAtIso,
-  }));
+  const rows = registrations.map((r) => {
+    const ev = eventMap.get(r.eventId);
+    return {
+      'Reference ID': r.referenceId,
+      'Event #': ev?.eventNumber ?? r.eventNumber ?? '-',
+      Event: ev?.name || r.eventName || r.eventId,
+      'Event Name (Tamil)': ev?.nameTa || r.eventNameTa || '-',
+      Type: r.participationType,
+      Gender: r.gender || '-',
+      'Participant Name': safeExcelText(r.participantName),
+      'Team Name': safeExcelText(r.teamName || '-'),
+      Email: safeExcelText(r.participantEmail),
+      Phone: r.phone,
+      Attendance: r.attendanceStatus || 'unmarked',
+      Status: r.status,
+      'Reviewed By': r.reviewedBy || '-',
+      'Created At': r.createdAtIso,
+    };
+  });
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);
   XLSX.utils.book_append_sheet(wb, ws, 'Registrations');

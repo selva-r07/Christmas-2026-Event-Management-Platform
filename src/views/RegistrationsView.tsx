@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Ban,
   Check,
@@ -33,6 +32,7 @@ export function RegistrationsView() {
   const [search, setSearch] = useState('');
   const [eventFilter, setEventFilter] = useState('all');
   const [attFilter, setAttFilter] = useState<AttFilter>('all');
+  const [exporting, setExporting] = useState(false);
 
   const globalRegBlocked = systemControls.stoppedFunctions.registrations;
   const sortedEvents = useMemo(
@@ -85,33 +85,45 @@ export function RegistrationsView() {
     });
   }, [registrations, events, eventFilter, attFilter, search]);
 
-  const exportExcel = () => {
-    const rows = filtered.map((r) => {
-      const evt = events.find((e) => e.id === r.eventId);
-      return {
-        ReceiptID: r.referenceId,
-        EventNumber: evt?.eventNumber ?? r.eventNumber ?? '',
-        EventName: evt?.name ?? r.eventName ?? r.eventId,
-        EventNameTa: evt?.nameTa ?? r.eventNameTa ?? '',
-        Type: r.participationType,
-        Gender: r.gender || '',
-        TeamName: r.teamName || '',
-        ParticipantName: r.participantName,
-        Email: r.participantEmail,
-        Phone: r.phone,
-        RegistrationStatus: r.status === 'rejected' ? 'Removed' : 'Registered',
-        Attendance: r.attendanceStatus || 'unmarked',
-        RegisteredAt: new Date(r.createdAtIso).toLocaleString(),
-      };
-    });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
-    XLSX.writeFile(
-      wb,
-      `christmas2026_registrations_${new Date().toISOString().slice(0, 10)}.xlsx`
-    );
-    showToast(`Exported ${rows.length} registration(s) to Excel.`, 'success');
+  const exportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const XLSX = await import('xlsx');
+      const rows = filtered.map((r) => {
+        const evt = events.find((e) => e.id === r.eventId);
+        return {
+          ReceiptID: r.referenceId,
+          EventNumber: evt?.eventNumber ?? r.eventNumber ?? '',
+          EventName: evt?.name ?? r.eventName ?? r.eventId,
+          EventNameTa: evt?.nameTa ?? r.eventNameTa ?? '',
+          Type: r.participationType,
+          Gender: r.gender || '',
+          TeamName: r.teamName || '',
+          ParticipantName: r.participantName,
+          Email: r.participantEmail,
+          Phone: r.phone,
+          RegistrationStatus: r.status === 'rejected' ? 'Removed' : 'Registered',
+          Attendance: r.attendanceStatus || 'unmarked',
+          RegisteredAt: new Date(r.createdAtIso).toLocaleString(),
+        };
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Registrations');
+      XLSX.writeFile(
+        wb,
+        `christmas2026_registrations_${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+      showToast(`Exported ${rows.length} registration(s) to Excel.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? `Excel export failed: ${err.message}` : 'Excel export failed.',
+        'warning'
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const allEventsLabel =
@@ -158,10 +170,11 @@ export function RegistrationsView() {
 
             <button
               type="button"
-              onClick={exportExcel}
-              className="flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-[#04100c] hover:bg-gold-soft"
+              disabled={exporting}
+              onClick={() => void exportExcel()}
+              className="flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-bold text-[#04100c] hover:bg-gold-soft disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5" /> Export Excel
+              <Download className="h-3.5 w-3.5" /> {exporting ? 'Exporting...' : 'Export Excel'}
             </button>
           </div>
         </div>
