@@ -1,7 +1,7 @@
 {
   "name": "Christmas 2026 Event Management & Judging Platform",
   "short_name": "Christmas 2026",
-  "description": "Official 23-event programme registration, independent offline-capable judging, and live results platform.",
+  "description": "Official event programme registration, independent offline-capable judging, and live results platform.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#040d0a",
@@ -9,9 +9,10 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }
