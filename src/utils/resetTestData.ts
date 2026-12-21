@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  setDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -21,6 +22,7 @@ export interface ResetOptions {
   clearScores: boolean;
   clearEvents: boolean;
   clearIndexedDB: boolean;
+  resetJudgeCheckIns?: boolean;
   clearJudges?: boolean;
   clearAnnouncements?: boolean;
   clearAuditLogs?: boolean;
@@ -32,6 +34,7 @@ export interface ResetSummary {
   legacyScoresDeleted: number;
   eventsDeleted: number;
   manualResultsCleared: number;
+  judgeCheckInsReset: number;
   auditLogsDeleted: number;
   judgesCleared: boolean;
   announcementsCleared: boolean;
@@ -91,6 +94,35 @@ async function clearManualResultsFromEvents(): Promise<number> {
   return targets.length;
 }
 
+async function resetJudgeCheckInsInFirestore(): Promise<number> {
+  const firestore = db;
+  if (!firestore) return 0;
+
+  const ref = doc(firestore, 'platform_config', 'judges');
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return 0;
+
+  const data = snap.data() as { list?: Array<Record<string, unknown>> } | undefined;
+  if (!Array.isArray(data?.list)) return 0;
+
+  let resetCount = 0;
+  const nowIso = new Date().toISOString();
+  const cleanedList = data.list.map((judge) => {
+    if (!judge || typeof judge !== 'object') return judge;
+    const att = judge.attendanceByEvent;
+    const hasEntries =
+      att && typeof att === 'object' && !Array.isArray(att) && Object.keys(att).length > 0;
+    if (!hasEntries) return judge;
+    resetCount += 1;
+    return { ...judge, attendanceByEvent: {}, updatedAtIso: nowIso };
+  });
+
+  if (resetCount > 0) {
+    await setDoc(ref, { list: cleanedList });
+  }
+  return resetCount;
+}
+
 function clearLocalStorageSlices(options: ResetOptions): void {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -99,7 +131,16 @@ function clearLocalStorageSlices(options: ResetOptions): void {
       if (options.clearRegistrations) parsed.registrations = [];
       if (options.clearScores) parsed.results = {};
       if (options.clearEvents) parsed.events = [];
-      if (options.clearJudges) parsed.judges = [];
+      if (options.clearJudges) {
+        parsed.judges = [];
+      } else if (options.resetJudgeCheckIns && Array.isArray(parsed.judges)) {
+        parsed.judges = parsed.judges.map((j) => {
+          if (j && typeof j === 'object') {
+            return { ...(j as Record<string, unknown>), attendanceByEvent: {} };
+          }
+          return j;
+        });
+      }
       if (options.clearAnnouncements) parsed.announcements = [];
       if (options.clearAuditLogs) parsed.auditLogs = [];
       if (options.clearScores && !options.clearEvents && Array.isArray(parsed.events)) {
@@ -145,6 +186,7 @@ export async function clearTestData(options: ResetOptions): Promise<ResetSummary
     legacyScoresDeleted: 0,
     eventsDeleted: 0,
     manualResultsCleared: 0,
+    judgeCheckInsReset: 0,
     auditLogsDeleted: 0,
     judgesCleared: false,
     announcementsCleared: false,
@@ -155,6 +197,7 @@ export async function clearTestData(options: ResetOptions): Promise<ResetSummary
     options.clearRegistrations ||
       options.clearScores ||
       options.clearEvents ||
+      options.resetJudgeCheckIns ||
       options.clearJudges ||
       options.clearAnnouncements ||
       options.clearAuditLogs
@@ -188,6 +231,8 @@ export async function clearTestData(options: ResetOptions): Promise<ResetSummary
     if (options.clearJudges) {
       await deleteDoc(doc(firestore, 'platform_config', 'judges'));
       summary.judgesCleared = true;
+    } else if (options.resetJudgeCheckIns) {
+      summary.judgeCheckInsReset = await resetJudgeCheckInsInFirestore();
     }
 
     if (options.clearAnnouncements) {

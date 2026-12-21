@@ -1,28 +1,54 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, CloudOff, Megaphone, Users } from 'lucide-react';
-import { usePlatform } from '../context/PlatformContext';
+import { getJudgeUserId, usePlatform } from '../context/PlatformContext';
 import { clearTestData } from '../utils/resetTestData';
 
 export function AdminDashboardView() {
-  const { events, registrations, judges, evaluations, auditLogs, systemControls, addAnnouncement } =
-    usePlatform();
+  const {
+    events,
+    registrations,
+    judges,
+    evaluations,
+    auditLogs,
+    systemControls,
+    addAnnouncement,
+    showToast,
+  } = usePlatform();
 
   const [annTitle, setAnnTitle] = useState('');
   const [annMsg, setAnnMsg] = useState('');
 
   const [confirmText, setConfirmText] = useState('');
+  const [clearing, setClearing] = useState(false);
   const [resetOpts, setResetOpts] = useState({
     clearRegistrations: true,
     clearScores: true,
+    resetJudgeCheckIns: true,
+    clearAnnouncements: true,
     clearEvents: false,
+    clearJudges: false,
+    clearAuditLogs: false,
     clearIndexedDB: true,
   });
 
+  const validEventIds = useMemo(() => new Set(events.map((e) => e.id)), [events]);
+  const activeRegIds = useMemo(
+    () => new Set(registrations.filter((r) => r.status !== 'rejected').map((r) => r.id)),
+    [registrations]
+  );
+
   const approvedRegs = registrations.filter((r) => r.status === 'approved').length;
   const pendingRegs = registrations.filter((r) => r.status === 'pending').length;
-  const syncedEvals = evaluations.filter((e) => e.syncStatus === 'server-confirmed').length;
+  const removedRegs = registrations.filter((r) => r.status === 'rejected').length;
+
+  const syncedEvals = evaluations.filter((e) => e.syncStatus === 'server-confirmed');
+  const syncedActiveCount = syncedEvals.filter((e) => activeRegIds.has(e.registrationId)).length;
+  const syncedOrphanCount = syncedEvals.length - syncedActiveCount;
   const unsyncedEvals = evaluations.filter(
-    (e) => e.syncStatus === 'local-only' || e.syncStatus === 'sync-pending' || e.syncStatus === 'sync-failed'
+    (e) =>
+      e.syncStatus === 'local-only' ||
+      e.syncStatus === 'sync-pending' ||
+      e.syncStatus === 'sync-failed'
   ).length;
 
   const handlePostAnnouncement = (e: React.FormEvent) => {
@@ -34,10 +60,47 @@ export function AdminDashboardView() {
   };
 
   const handleReset = async () => {
-    if (confirmText !== 'CLEAR DATA') return;
-    await clearTestData(resetOpts);
-    setConfirmText('');
-    alert('Selected test data cleared successfully.');
+    if (confirmText !== 'CLEAR DATA' || clearing) return;
+    const anythingSelected = Object.values(resetOpts).some(Boolean);
+    if (!anythingSelected) {
+      showToast('Select at least one item to clear.', 'warning');
+      return;
+    }
+
+    setClearing(true);
+    try {
+      const summary = await clearTestData(resetOpts);
+      setConfirmText('');
+      const parts: string[] = [];
+      if (resetOpts.clearRegistrations) parts.push(`${summary.registrationsDeleted} reg(s)`);
+      if (resetOpts.clearScores) {
+        parts.push(`${summary.evaluationsDeleted + summary.legacyScoresDeleted} eval(s)`);
+      }
+      if (summary.manualResultsCleared > 0) {
+        parts.push(`${summary.manualResultsCleared} direct winner override(s)`);
+      }
+      if (summary.judgeCheckInsReset > 0) {
+        parts.push(`${summary.judgeCheckInsReset} judge check-in(s) reset`);
+      }
+      if (summary.judgesCleared) parts.push('all judges');
+      if (summary.announcementsCleared) parts.push('announcements');
+      if (resetOpts.clearAuditLogs) parts.push(`${summary.auditLogsDeleted} audit log(s)`);
+      if (resetOpts.clearEvents) parts.push(`${summary.eventsDeleted} event(s)`);
+      if (summary.indexedDbCleared) parts.push('offline cache');
+      showToast(
+        parts.length > 0 ? `Cleared: ${parts.join(', ')}.` : 'Selected test data cleared.',
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? `Clear failed: ${err.message}. Confirm you are signed in with Google as Admin.`
+          : 'Clear failed. Confirm you are signed in with Google as Admin.',
+        'warning'
+      );
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -49,9 +112,10 @@ export function AdminDashboardView() {
             <span>Total Registrations</span>
             <Users className="h-4 w-4 text-gold" />
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-white">{registrations.length}</div>
+          <div className="mt-2 font-mono text-2xl font-bold text-white">{activeRegIds.size}</div>
           <div className="mt-1 text-xs text-emerald-400">
             {approvedRegs} Approved · {pendingRegs} Pending
+            {removedRegs > 0 && <span className="text-silver/60"> · {removedRegs} Removed</span>}
           </div>
         </div>
 
@@ -73,8 +137,14 @@ export function AdminDashboardView() {
             <span>Server-Confirmed Scores</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-white">{syncedEvals}</div>
-          <div className="mt-1 text-xs text-emerald-400">Independent judge records</div>
+          <div className="mt-2 font-mono text-2xl font-bold text-white">{syncedEvals.length}</div>
+          {syncedOrphanCount > 0 ? (
+            <div className="mt-1 text-xs text-amber-300">
+              {syncedActiveCount} active · {syncedOrphanCount} orphaned (deleted reg)
+            </div>
+          ) : (
+            <div className="mt-1 text-xs text-emerald-400">Independent judge records</div>
+          )}
         </div>
 
         <div className="festive-card rounded-2xl p-5">
@@ -89,34 +159,68 @@ export function AdminDashboardView() {
         </div>
       </div>
 
-      {/* Judge Attendance & Progress */}
+      {/* Judge Check-ins & Progress */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="festive-card rounded-2xl p-6">
           <h3 className="font-display text-base font-bold text-gold">
             {judges.length} Independent Judges — Live Status
           </h3>
           <div className="mt-4 space-y-3">
-            {judges.map((j) => {
-              const jEvals = evaluations.filter((e) => e.judgeId === j.id);
-              const presentCount = Object.values(j.attendanceByEvent).filter((s) => s === 'present').length;
-              return (
-                <div key={j.id} className="rounded-xl bg-surface-secondary/70 p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-semibold text-white">{j.name}</div>
-                      <div className="text-xs text-text-secondary">{j.email}</div>
+            {judges.length === 0 ? (
+              <div className="rounded-xl bg-surface-secondary/50 p-4 text-xs text-text-secondary">
+                No judges configured yet.
+              </div>
+            ) : (
+              judges.map((j) => {
+                const assignedValidIds = (j.assignedEventIds ?? []).filter((id) =>
+                  validEventIds.has(id)
+                );
+                const attendanceMap = j.attendanceByEvent || {};
+                const checkInCount = assignedValidIds.filter(
+                  (id) => attendanceMap[id] === 'present'
+                ).length;
+                const staleCheckIns = Object.entries(attendanceMap).filter(
+                  ([id, status]) => status === 'present' && !assignedValidIds.includes(id)
+                ).length;
+
+                const jEvals = evaluations.filter((e) => e.judgeId === j.id);
+                const jActiveEvals = jEvals.filter((e) => activeRegIds.has(e.registrationId));
+                const jOrphanEvals = jEvals.length - jActiveEvals.length;
+
+                return (
+                  <div key={j.id} className="rounded-xl bg-surface-secondary/70 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-white">{j.name}</span>
+                          <span className="rounded border border-gold/30 bg-gold/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-gold">
+                            {getJudgeUserId(j)}
+                          </span>
+                        </div>
+                        <div className="text-xs text-text-secondary">{j.email}</div>
+                      </div>
+                      <span className="rounded-full bg-emerald-950 px-2.5 py-1 font-mono text-xs text-emerald-300">
+                        {assignedValidIds.length} Events Assigned
+                      </span>
                     </div>
-                    <span className="rounded-full bg-emerald-950 px-2.5 py-1 font-mono text-xs text-emerald-300">
-                      {j.assignedEventIds.length} Events Assigned
-                    </span>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-silver/80">
+                      <span>
+                        Check-in: <strong>{checkInCount}</strong> / {assignedValidIds.length} assigned
+                        {staleCheckIns > 0 && (
+                          <span className="ml-1 text-amber-300">(+{staleCheckIns} old)</span>
+                        )}
+                      </span>
+                      <span>
+                        Evaluations: <strong>{jActiveEvals.length}</strong>
+                        {jOrphanEvals > 0 && (
+                          <span className="ml-1 text-amber-300">(+{jOrphanEvals} orphaned)</span>
+                        )}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-2 flex gap-4 text-xs text-silver/80">
-                    <span>Present Marked: <strong>{presentCount}</strong></span>
-                    <span>Evaluations: <strong>{jEvals.length}</strong></span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -156,25 +260,29 @@ export function AdminDashboardView() {
               <AlertTriangle className="h-3.5 w-3.5 text-gold" /> Recent Audited Activity
             </div>
             <div className="mt-2 space-y-1.5 text-xs text-text-secondary">
-              {auditLogs.slice(0, 4).map((l) => (
-                <div key={l.id} className="flex justify-between gap-2">
-                  <span className="truncate">
-                    <strong className="text-silver">{l.action}</strong> ({l.target})
-                  </span>
-                  <span className="shrink-0 font-mono text-[10px]">
-                    {new Date(l.timestampIso).toLocaleTimeString()}
-                  </span>
-                </div>
-              ))}
+              {auditLogs.length === 0 ? (
+                <div className="text-silver/50">No audited activity yet.</div>
+              ) : (
+                auditLogs.slice(0, 4).map((l) => (
+                  <div key={l.id} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      <strong className="text-silver">{l.action}</strong> ({l.target})
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px]">
+                      {new Date(l.timestampIso).toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
       </div>
 
       {/* Danger Zone: Clear Test Data */}
-      <div className="border border-red-500/40 bg-red-950/20 rounded-xl p-4 space-y-3 mt-6">
-        <h3 className="text-red-400 font-semibold">Danger Zone: Clear Test Data</h3>
-        <div className="space-y-1 text-sm">
+      <div className="mt-6 space-y-3 rounded-xl border border-red-500/40 bg-red-950/20 p-4">
+        <h3 className="font-semibold text-red-400">Danger Zone: Clear Test Data</h3>
+        <div className="grid gap-1.5 text-sm sm:grid-cols-2">
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -189,7 +297,23 @@ export function AdminDashboardView() {
               checked={resetOpts.clearScores}
               onChange={(e) => setResetOpts({ ...resetOpts, clearScores: e.target.checked })}
             />
-            Clear all Judge Scores
+            Clear all Judge Scores &amp; Direct Winners
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.resetJudgeCheckIns}
+              onChange={(e) => setResetOpts({ ...resetOpts, resetJudgeCheckIns: e.target.checked })}
+            />
+            Reset Judge Check-ins (keeps Judge logins)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearAnnouncements}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearAnnouncements: e.target.checked })}
+            />
+            Clear all Announcements
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -198,6 +322,22 @@ export function AdminDashboardView() {
               onChange={(e) => setResetOpts({ ...resetOpts, clearEvents: e.target.checked })}
             />
             Clear all Events (Uncheck to keep all {events.length} events)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearJudges}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearJudges: e.target.checked })}
+            />
+            Clear all Judges (deletes accounts)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={resetOpts.clearAuditLogs}
+              onChange={(e) => setResetOpts({ ...resetOpts, clearAuditLogs: e.target.checked })}
+            />
+            Clear Audit Logs
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -213,14 +353,15 @@ export function AdminDashboardView() {
           placeholder='Type "CLEAR DATA" to confirm'
           value={confirmText}
           onChange={(e) => setConfirmText(e.target.value)}
-          className="w-full rounded bg-slate-900 border border-red-500/40 px-3 py-2 text-sm text-white"
+          className="w-full rounded border border-red-500/40 bg-slate-900 px-3 py-2 text-sm text-white"
         />
         <button
-          disabled={confirmText !== 'CLEAR DATA'}
-          onClick={handleReset}
-          className="px-4 py-2 rounded bg-red-600 disabled:opacity-40 text-white text-sm font-medium"
+          type="button"
+          disabled={confirmText !== 'CLEAR DATA' || clearing}
+          onClick={() => void handleReset()}
+          className="rounded bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
         >
-          Permanently Clear Selected Test Data
+          {clearing ? 'Clearing...' : 'Permanently Clear Selected Test Data'}
         </button>
       </div>
     </div>
