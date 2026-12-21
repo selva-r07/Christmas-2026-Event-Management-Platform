@@ -8,6 +8,7 @@ import {
   Plus,
   Save,
   Search,
+  Trash2,
   UserCheck,
   Wand2,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ function JudgeCard({
   onSaveProfile,
   onToggleEvent,
   onRevokeSessions,
+  onDelete,
   onCopy,
 }: {
   judge: JudgeProfile;
@@ -36,6 +38,7 @@ function JudgeCard({
   onSaveProfile: (updated: JudgeProfile) => void;
   onToggleEvent: (judge: JudgeProfile, eventId: string) => void;
   onRevokeSessions: (judgeId: string) => void;
+  onDelete: (judgeId: string) => void;
   onCopy: (name: string, userId: string, password?: string) => void;
 }) {
   const [name, setName] = useState(judge.name);
@@ -44,6 +47,7 @@ function JudgeCard({
   const [password, setPassword] = useState(judge.password || '');
   const [showPass, setShowPass] = useState(false);
   const [evSearch, setEvSearch] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setName(judge.name);
@@ -51,6 +55,12 @@ function JudgeCard({
     setEmail(judge.email);
     setPassword(judge.password || '');
   }, [judge.updatedAtIso, judge.name, judge.userId, judge.id, judge.email, judge.password]);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const timer = setTimeout(() => setConfirmDelete(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmDelete]);
 
   const isDirty =
     name.trim() !== judge.name ||
@@ -169,7 +179,7 @@ function JudgeCard({
         />
       </div>
 
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={handleSave}
@@ -202,6 +212,27 @@ function JudgeCard({
           className="rounded-xl border border-white/12 bg-white/5 px-2.5 py-2 text-silver transition hover:border-amber-400/50 hover:text-amber-300"
         >
           <LogOut className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (!confirmDelete) {
+              setConfirmDelete(true);
+              return;
+            }
+            setConfirmDelete(false);
+            onDelete(judge.id);
+          }}
+          title={confirmDelete ? 'Click again to permanently delete judge' : 'Delete judge'}
+          className={`flex items-center gap-1 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition ${
+            confirmDelete
+              ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
+              : 'border-white/12 bg-white/5 text-silver hover:border-rose-500/50 hover:text-rose-300'
+          }`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          {confirmDelete && <span>Delete?</span>}
         </button>
       </div>
 
@@ -252,14 +283,21 @@ function JudgeCard({
 }
 
 export function JudgesManagerView() {
-  const { judges, events, updateJudgeProfile, revokeJudgeSessions, showToast } = usePlatform();
+  const { judges, events, updateJudgeProfile, deleteJudge, revokeJudgeSessions, showToast } =
+    usePlatform();
 
   const [newName, setNewName] = useState('');
   const [newUserId, setNewUserId] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newEmail, setNewEmail] = useState('');
 
-  const suggestedUserId = useMemo(() => `J${judges.length + 1}`, [judges.length]);
+  const suggestedUserId = useMemo(() => {
+    const taken = new Set(judges.map((j) => getJudgeUserId(j).toUpperCase()));
+    let n = 1;
+    while (taken.has(`J${n}`)) n += 1;
+    return `J${n}`;
+  }, [judges]);
+
   const activeCount = useMemo(() => judges.filter((j) => j.active !== false).length, [judges]);
 
   const handleAddJudge = (e: React.FormEvent) => {
@@ -414,19 +452,26 @@ export function JudgesManagerView() {
         </div>
       </form>
 
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {judges.map((j) => (
-          <JudgeCard
-            key={j.id}
-            judge={j}
-            events={events}
-            onSaveProfile={updateJudgeProfile}
-            onToggleEvent={toggleEventAssignment}
-            onRevokeSessions={revokeJudgeSessions}
-            onCopy={copyCredentials}
-          />
-        ))}
-      </div>
+      {judges.length === 0 ? (
+        <div className="festive-card rounded-2xl p-8 text-center text-sm text-text-secondary">
+          No judges configured yet. Use the form above to add a judge.
+        </div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {judges.map((j) => (
+            <JudgeCard
+              key={j.id}
+              judge={j}
+              events={events}
+              onSaveProfile={updateJudgeProfile}
+              onToggleEvent={toggleEventAssignment}
+              onRevokeSessions={revokeJudgeSessions}
+              onDelete={(id) => void deleteJudge(id)}
+              onCopy={copyCredentials}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

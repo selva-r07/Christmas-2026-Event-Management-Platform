@@ -37,6 +37,112 @@ import { computeWeightedTotal } from '../utils/scoring';
 type JudgeTab = 'attendance' | 'evaluation';
 type AttendanceFilter = 'all' | AttendanceStatus;
 
+const UI_STATE_PREFIX = 'christmas_2026_judge_ui_v1:';
+const DRAFT_PREFIX = 'christmas_2026_judge_draft_v1:';
+const VALID_ATT_FILTERS: readonly AttendanceFilter[] = ['all', 'present', 'absent', 'unmarked'];
+
+interface JudgeUiState {
+  tab: JudgeTab;
+  selectedEventId: string;
+  selectedRegId: string;
+  searchQuery: string;
+  attFilter: AttendanceFilter;
+}
+
+interface JudgeDraft {
+  scores: Record<string, number>;
+  remarks: string;
+  savedAtMs: number;
+}
+
+function readJudgeUiState(judgeKey: string): JudgeUiState {
+  const fallback: JudgeUiState = {
+    tab: 'attendance',
+    selectedEventId: '',
+    selectedRegId: '',
+    searchQuery: '',
+    attFilter: 'all',
+  };
+  try {
+    const raw = localStorage.getItem(`${UI_STATE_PREFIX}${judgeKey}`);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<JudgeUiState>;
+    const tab: JudgeTab = parsed.tab === 'evaluation' ? 'evaluation' : 'attendance';
+    const attFilter: AttendanceFilter =
+      parsed.attFilter && (VALID_ATT_FILTERS as readonly string[]).includes(parsed.attFilter)
+        ? parsed.attFilter
+        : 'all';
+    return {
+      tab,
+      selectedEventId: typeof parsed.selectedEventId === 'string' ? parsed.selectedEventId : '',
+      selectedRegId: typeof parsed.selectedRegId === 'string' ? parsed.selectedRegId : '',
+      searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
+      attFilter,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJudgeUiState(judgeKey: string, next: JudgeUiState): void {
+  try {
+    localStorage.setItem(`${UI_STATE_PREFIX}${judgeKey}`, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getDraftKey(judgeKey: string, eventId: string, regId: string): string {
+  return `${DRAFT_PREFIX}${judgeKey}:${eventId}:${regId}`;
+}
+
+function readDraft(judgeKey: string, eventId: string, regId: string): JudgeDraft | null {
+  try {
+    const raw = localStorage.getItem(getDraftKey(judgeKey, eventId, regId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<JudgeDraft>;
+    if (!parsed || typeof parsed.savedAtMs !== 'number') return null;
+    const cleanScores: Record<string, number> = {};
+    if (parsed.scores && typeof parsed.scores === 'object' && !Array.isArray(parsed.scores)) {
+      for (const [k, v] of Object.entries(parsed.scores)) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          cleanScores[k] = v;
+        }
+      }
+    }
+    return {
+      scores: cleanScores,
+      remarks: typeof parsed.remarks === 'string' ? parsed.remarks : '',
+      savedAtMs: parsed.savedAtMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(
+  judgeKey: string,
+  eventId: string,
+  regId: string,
+  scores: Record<string, number>,
+  remarks: string
+): void {
+  try {
+    const payload: JudgeDraft = { scores, remarks, savedAtMs: Date.now() };
+    localStorage.setItem(getDraftKey(judgeKey, eventId, regId), JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearDraft(judgeKey: string, eventId: string, regId: string): void {
+  try {
+    localStorage.removeItem(getDraftKey(judgeKey, eventId, regId));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface BatteryManagerLike {
   level: number;
   charging: boolean;
@@ -44,7 +150,7 @@ interface BatteryManagerLike {
   removeEventListener: (event: string, listener: () => void) => void;
 }
 
-export function JudgeEvaluateView() {
+function JudgeEvaluateInner({ judgeKey }: { judgeKey: string }) {
   const {
     session,
     events,
@@ -73,18 +179,30 @@ export function JudgeEvaluateView() {
     [events, judge?.assignedEventIds]
   );
 
-  const [tab, setTab] = useState<JudgeTab>('attendance');
-  const [selectedEventId, setSelectedEventId] = useState('');
+  const initialUi = useMemo(() => readJudgeUiState(judgeKey), [judgeKey]);
+  const [tab, setTab] = useState<JudgeTab>(initialUi.tab);
+  const [selectedEventId, setSelectedEventId] = useState<string>(initialUi.selectedEventId);
   const activeEvent =
     assignedEvents.find((e) => e.id === selectedEventId) || assignedEvents[0];
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [attFilter, setAttFilter] = useState<AttendanceFilter>('all');
-  const [selectedRegId, setSelectedRegId] = useState('');
+  const [searchQuery, setSearchQuery] = useState<string>(initialUi.searchQuery);
+  const [attFilter, setAttFilter] = useState<AttendanceFilter>(initialUi.attFilter);
+  const [selectedRegId, setSelectedRegId] = useState<string>(initialUi.selectedRegId);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [remarks, setRemarks] = useState('');
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [lowBatteryPct, setLowBatteryPct] = useState<number | null>(null);
+
+  useEffect(() => {
+    writeJudgeUiState(judgeKey, {
+      tab,
+      selectedEventId,
+      selectedRegId,
+      searchQuery,
+      attFilter,
+    });
+  }, [judgeKey, tab, selectedEventId, selectedRegId, searchQuery, attFilter]);
 
   useEffect(() => {
     const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> };
@@ -184,14 +302,38 @@ export function JudgeEvaluateView() {
 
   useEffect(() => {
     setConfirmSubmit(false);
-    if (existingEval) {
+    const eventId = activeEvent?.id;
+    const regId = activeReg?.id;
+    if (!eventId || !regId) return;
+
+    if (existingEval?.locked) {
+      clearDraft(judgeKey, eventId, regId);
+      setScores(existingEval.scores);
+      setRemarks(existingEval.remarks);
+      return;
+    }
+
+    const localDraft = readDraft(judgeKey, eventId, regId);
+    const existingTs = Date.parse(existingEval?.localSavedAtIso || '') || 0;
+
+    if (localDraft && localDraft.savedAtMs > existingTs) {
+      setScores(localDraft.scores);
+      setRemarks(localDraft.remarks);
+    } else if (existingEval) {
       setScores(existingEval.scores);
       setRemarks(existingEval.remarks);
     } else {
       setScores({});
       setRemarks('');
     }
-  }, [existingEval?.id, existingEval?.localSavedAtIso, activeEvent?.id, activeReg?.id]);
+  }, [
+    judgeKey,
+    existingEval?.id,
+    existingEval?.locked,
+    existingEval?.localSavedAtIso,
+    activeEvent?.id,
+    activeReg?.id,
+  ]);
 
   useEffect(() => {
     if (!confirmSubmit) return;
@@ -206,6 +348,38 @@ export function JudgeEvaluateView() {
       </div>
     );
   }
+
+  const updateScore = (criterionId: string, val: number) => {
+    if (!activeEvent || !activeReg || existingEval?.locked) return;
+    const nextScores = { ...scores, [criterionId]: val };
+    setScores(nextScores);
+    writeDraft(judgeKey, activeEvent.id, activeReg.id, nextScores, remarks);
+  };
+
+  const updateRemarks = (val: string) => {
+    if (!activeEvent || !activeReg || existingEval?.locked) return;
+    setRemarks(val);
+    writeDraft(judgeKey, activeEvent.id, activeReg.id, scores, val);
+  };
+
+  const handleSave = async (submit: boolean) => {
+    if (saving || !activeEvent || !activeReg || existingEval?.locked) return;
+    const eventId = activeEvent.id;
+    const regId = activeReg.id;
+    setSaving(true);
+    try {
+      await saveJudgeEvaluation({
+        eventId,
+        registrationId: regId,
+        scores,
+        remarks,
+        submit,
+      });
+      clearDraft(judgeKey, eventId, regId);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const scoredCount = eventEntries.filter((reg) =>
     evaluations.some(
@@ -512,7 +686,7 @@ export function JudgeEvaluateView() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => markParticipantAttendance(reg.id, 'present')}
+                      onClick={() => void markParticipantAttendance(reg.id, 'present')}
                       className={`flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                         st === 'present'
                           ? 'bg-emerald-600 text-white shadow'
@@ -523,7 +697,7 @@ export function JudgeEvaluateView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => markParticipantAttendance(reg.id, 'absent')}
+                      onClick={() => void markParticipantAttendance(reg.id, 'absent')}
                       className={`flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                         st === 'absent'
                           ? 'bg-rose-600 text-white shadow'
@@ -678,6 +852,23 @@ export function JudgeEvaluateView() {
                 </div>
               </div>
 
+              {existingEval?.syncStatus === 'sync-failed' && existingEval.syncError && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-950/55 p-3.5 text-xs text-rose-200">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-300" />
+                    <span>Cloud sync pending: {existingEval.syncError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void syncPendingEvaluations()}
+                    className="rounded-lg bg-rose-500 px-3 py-1 font-bold text-white hover:bg-rose-400 disabled:opacity-60"
+                  >
+                    {t.syncNow}
+                  </button>
+                </div>
+              )}
+
               {existingEval?.locked && (
                 <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/55 p-3.5 text-xs leading-relaxed text-emerald-200">
                   <Lock className="h-4 w-4 shrink-0" />
@@ -717,7 +908,7 @@ export function JudgeEvaluateView() {
                             value={val}
                             onChange={(e) => {
                               const num = Math.max(0, Math.min(c.maxMarks, Number(e.target.value) || 0));
-                              setScores({ ...scores, [c.id]: num });
+                              updateScore(c.id, num);
                             }}
                             className="tabular-nums w-16 rounded-xl border border-gold/35 bg-background px-2 py-1.5 text-center font-mono text-sm font-bold text-gold"
                           />
@@ -732,7 +923,7 @@ export function JudgeEvaluateView() {
                         step={0.5}
                         disabled={existingEval?.locked}
                         value={val}
-                        onChange={(e) => setScores({ ...scores, [c.id]: Number(e.target.value) })}
+                        onChange={(e) => updateScore(c.id, Number(e.target.value))}
                         className="mt-3 w-full"
                       />
 
@@ -742,7 +933,7 @@ export function JudgeEvaluateView() {
                             <button
                               key={preset}
                               type="button"
-                              onClick={() => setScores({ ...scores, [c.id]: preset })}
+                              onClick={() => updateScore(c.id, preset)}
                               className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-0.5 font-mono text-[10px] text-silver hover:border-gold/40 hover:text-gold"
                             >
                               {preset}
@@ -761,7 +952,7 @@ export function JudgeEvaluateView() {
                   rows={2}
                   disabled={existingEval?.locked}
                   value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
+                  onChange={(e) => updateRemarks(e.target.value)}
                   placeholder={t.remarksPlaceholder}
                   className="mt-1.5 w-full rounded-xl border border-white/15 bg-surface-secondary px-3.5 py-2.5 text-sm text-white placeholder:text-silver/40"
                 />
@@ -771,36 +962,24 @@ export function JudgeEvaluateView() {
                 <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-4">
                   <button
                     type="button"
-                    onClick={() =>
-                      void saveJudgeEvaluation({
-                        eventId: activeEvent.id,
-                        registrationId: activeReg.id,
-                        scores,
-                        remarks,
-                        submit: false,
-                      })
-                    }
-                    className="flex items-center gap-2 rounded-xl border border-gold/40 bg-surface-secondary px-4 py-2.5 text-xs font-semibold text-gold-soft hover:bg-surface-elevated"
+                    disabled={saving}
+                    onClick={() => void handleSave(false)}
+                    className="flex items-center gap-2 rounded-xl border border-gold/40 bg-surface-secondary px-4 py-2.5 text-xs font-semibold text-gold-soft hover:bg-surface-elevated disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" /> {t.saveDraft}
                   </button>
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={() => {
                       if (!confirmSubmit) {
                         setConfirmSubmit(true);
                         return;
                       }
                       setConfirmSubmit(false);
-                      void saveJudgeEvaluation({
-                        eventId: activeEvent.id,
-                        registrationId: activeReg.id,
-                        scores,
-                        remarks,
-                        submit: true,
-                      });
+                      void handleSave(true);
                     }}
-                    className={`flex items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-bold text-white shadow-lg transition ${
+                    className={`flex items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-bold text-white shadow-lg transition disabled:opacity-60 ${
                       confirmSubmit
                         ? 'bg-amber-600 hover:bg-amber-500'
                         : 'bg-gradient-to-r from-emerald-600 to-emerald-500 hover:brightness-110'
@@ -817,4 +996,10 @@ export function JudgeEvaluateView() {
       )}
     </div>
   );
+}
+
+export function JudgeEvaluateView() {
+  const { session } = usePlatform();
+  const judgeKey = session?.judgeSlotId || 'none';
+  return <JudgeEvaluateInner key={judgeKey} judgeKey={judgeKey} />;
 }

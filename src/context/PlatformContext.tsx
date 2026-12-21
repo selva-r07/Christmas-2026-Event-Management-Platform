@@ -1,12 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
-import { collection, doc, limit, onSnapshot, orderBy, query, setDoc, writeBatch } from 'firebase/firestore';
-import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
-  INITIAL_SYSTEM_CONTROLS,
-  PRIMARY_ADMIN_EMAIL,
-  createInitialJudges,
-} from '../data/defaults';
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db, googleProvider, isFirebaseConfigured } from '../firebase';
+import { INITIAL_SYSTEM_CONTROLS, PRIMARY_ADMIN_EMAIL } from '../data/defaults';
 import {
   applyOfficial23Events,
   createOfficial23Events,
@@ -41,7 +47,25 @@ const STORAGE_KEY = 'christmas_2026_platform_state_v3';
 const SESSION_KEY = 'christmas_2026_active_session_v3';
 const SESSION_VER_KEY = 'christmas_2026_judge_session_ver_v3';
 const LANG_KEY = 'christmas_2026_lang_v2';
+const ADMIN_TAB_KEY = 'christmas_2026_admin_tab_v1';
+const PROJECTOR_KEY = 'christmas_2026_projector_mode_v1';
+const PENDING_ATTENDANCE_KEY = 'christmas_2026_pending_attendance_v1';
 const OFFLINE_DB_NAME = 'christmas_2026_offline_judging';
+
+const VALID_ADMIN_TABS: readonly AdminTabId[] = [
+  'monitoring',
+  'events',
+  'registrations',
+  'judges',
+  'results',
+  'governance',
+];
+
+interface PendingAttendancePatch {
+  attendanceStatus: AttendanceStatus;
+  attendanceMarkedBy: string;
+  attendanceMarkedAtIso: string;
+}
 
 export function getJudgeUserId(judge: Pick<JudgeProfile, 'id' | 'userId'>): string {
   return (judge.userId?.trim() || judge.id).toUpperCase();
@@ -49,6 +73,19 @@ export function getJudgeUserId(judge: Pick<JudgeProfile, 'id' | 'userId'>): stri
 
 function cleanForFirestore<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
+function getErrorCode(err: unknown): string | undefined {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  }
+  return undefined;
 }
 
 function safeEquals(a: string, b: string): boolean {
@@ -136,7 +173,7 @@ function createEmptyPersistedState(): PersistedState {
   return {
     events: createOfficial23Events(),
     registrations: [],
-    judges: createInitialJudges(),
+    judges: [],
     results: {},
     announcements: [],
     auditLogs: [],
@@ -154,14 +191,11 @@ function loadInitialState(): PersistedState {
         const { events } = upgradePlaceholderEvents(parsed.events);
         return {
           events,
-          registrations: parsed.registrations || [],
-          judges:
-            Array.isArray(parsed.judges) && parsed.judges.length > 0
-              ? parsed.judges
-              : createInitialJudges(),
-          results: parsed.results || {},
-          announcements: parsed.announcements || [],
-          auditLogs: parsed.auditLogs || [],
+          registrations: Array.isArray(parsed.registrations) ? parsed.registrations : [],
+          judges: Array.isArray(parsed.judges) ? parsed.judges : [],
+          results: parsed.results && typeof parsed.results === 'object' ? parsed.results : {},
+          announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
           systemControls: parsed.systemControls || INITIAL_SYSTEM_CONTROLS,
         };
       }
@@ -194,6 +228,58 @@ function loadSavedLanguage(): AppLanguage {
     // ignore
   }
   return 'en';
+}
+
+function loadSavedAdminTab(): AdminTabId {
+  try {
+    const raw = localStorage.getItem(ADMIN_TAB_KEY);
+    if (raw && (VALID_ADMIN_TABS as readonly string[]).includes(raw)) {
+      return raw as AdminTabId;
+    }
+  } catch {
+    // ignore
+  }
+  return 'monitoring';
+}
+
+function loadSavedProjectorMode(): boolean {
+  try {
+    if (
+      window.location.pathname === '/projector' ||
+      window.location.search.includes('projector=1')
+    ) {
+      return true;
+    }
+    return sessionStorage.getItem(PROJECTOR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function loadPendingAttendance(): Record<string, PendingAttendancePatch> {
+  try {
+    const raw = localStorage.getItem(PENDING_ATTENDANCE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, PendingAttendancePatch>;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function savePendingAttendance(map: Record<string, PendingAttendancePatch>): void {
+  try {
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(PENDING_ATTENDANCE_KEY);
+    } else {
+      localStorage.setItem(PENDING_ATTENDANCE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore quota errors
+  }
 }
 
 interface AddEventInput {
@@ -266,9 +352,10 @@ interface PlatformContextValue {
     teamMembers?: { name: string; phone?: string }[];
   }) => ParticipantRegistration | null;
   reviewRegistration: (regId: string, decision: 'approved' | 'rejected', note?: string) => void;
-  markParticipantAttendance: (regId: string, status: AttendanceStatus) => void;
+  markParticipantAttendance: (regId: string, status: AttendanceStatus) => Promise<void>;
 
   updateJudgeProfile: (judge: JudgeProfile) => void;
+  deleteJudge: (judgeId: JudgeSlotId) => Promise<void>;
   revokeJudgeSessions: (judgeId: JudgeSlotId) => void;
   markJudgeAttendance: (judgeId: JudgeSlotId, eventId: string, status: AttendanceStatus) => void;
 
@@ -300,16 +387,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [evaluations, setEvaluations] = useState<JudgeEvaluation[]>([]);
   const [session, setSession] = useState<SessionUser | null>(() => loadSavedSession());
   const [language, setLanguageState] = useState<AppLanguage>(() => loadSavedLanguage());
-  const [adminTab, setAdminTab] = useState<AdminTabId>('monitoring');
-  const [projectorMode, setProjectorMode] = useState<boolean>(() => {
-    try {
-      return (
-        window.location.pathname === '/projector' || window.location.search.includes('projector=1')
-      );
-    } catch {
-      return false;
-    }
-  });
+  const [adminTab, setAdminTabState] = useState<AdminTabId>(() => loadSavedAdminTab());
+  const [projectorMode, setProjectorModeState] = useState<boolean>(() => loadSavedProjectorMode());
+  const [judgesLoadedFromServer, setJudgesLoadedFromServer] = useState<boolean>(false);
+  const [pendingAttCount, setPendingAttCount] = useState<number>(
+    () => Object.keys(loadPendingAttendance()).length
+  );
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -326,12 +409,46 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const atomicEventsRef = useRef<EventRecord[]>([]);
   const legacyRegsRef = useRef<ParticipantRegistration[]>([]);
   const atomicRegsRef = useRef<ParticipantRegistration[]>([]);
+  const pendingAttendanceRef = useRef<Record<string, PendingAttendancePatch>>(
+    loadPendingAttendance()
+  );
 
   stateRef.current = state;
   evaluationsRef.current = evaluations;
 
   const effectiveOnline = isOnline && !simulateOffline;
   const activeRole: UserRole = session?.role ?? 'public';
+
+  const setAdminTab = useCallback((tab: AdminTabId) => {
+    setAdminTabState(tab);
+    try {
+      localStorage.setItem(ADMIN_TAB_KEY, tab);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setProjectorMode = useCallback((on: boolean) => {
+    setProjectorModeState(on);
+    try {
+      if (on) {
+        sessionStorage.setItem(PROJECTOR_KEY, '1');
+      } else {
+        sessionStorage.removeItem(PROJECTOR_KEY);
+        if (
+          window.location.pathname === '/projector' ||
+          window.location.search.includes('projector=1')
+        ) {
+          const url = new URL(window.location.href);
+          if (url.pathname === '/projector') url.pathname = '/';
+          url.searchParams.delete('projector');
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const setLanguage = useCallback((next: AppLanguage) => {
     const resolved: AppLanguage = next === 'ta' ? 'ta' : 'en';
@@ -352,13 +469,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [language]);
 
-  const pendingSyncCount = useMemo(
+  const pendingEvalCount = useMemo(
     () =>
       evaluations.filter(
-        (e) => e.syncStatus === 'sync-pending' || e.syncStatus === 'sync-failed'
+        (e) =>
+          e.syncStatus === 'sync-pending' ||
+          e.syncStatus === 'sync-failed' ||
+          (e.syncStatus === 'local-only' && !e.serverSyncedAtIso)
       ).length,
     [evaluations]
   );
+
+  const pendingSyncCount = pendingEvalCount + pendingAttCount;
 
   const showToast = useCallback((message: string, tone: ToastMessage['tone'] = 'info') => {
     setToast({ id: Date.now(), tone, message });
@@ -384,6 +506,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
   }, [state]);
 
+  const overlayPendingAttendance = useCallback(
+    (list: ParticipantRegistration[]): ParticipantRegistration[] => {
+      const pending = pendingAttendanceRef.current;
+      if (Object.keys(pending).length === 0) return list;
+      return list.map((r) => (pending[r.id] ? { ...r, ...pending[r.id] } : r));
+    },
+    []
+  );
+
   // Keep open Projector and other tabs in sync when localStorage is cleared or updated
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -393,9 +524,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         atomicEventsRef.current = [];
         legacyRegsRef.current = [];
         atomicRegsRef.current = [];
+        pendingAttendanceRef.current = {};
+        setPendingAttCount(0);
         setState(createEmptyPersistedState());
         setEvaluations([]);
         setSession(null);
+        setAdminTabState('monitoring');
         setLanguageState('en');
         return;
       }
@@ -424,13 +558,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
               Array.isArray(parsed.events) && parsed.events.length > 0
                 ? parsed.events
                 : prev.events,
-            registrations: nextRegs,
-            judges:
-              Array.isArray(parsed.judges) && parsed.judges.length > 0
-                ? parsed.judges
-                : prev.judges,
-            results:
-              parsed.results && typeof parsed.results === 'object' ? parsed.results : {},
+            registrations: overlayPendingAttendance(nextRegs),
+            judges: Array.isArray(parsed.judges) ? parsed.judges : prev.judges,
+            results: parsed.results && typeof parsed.results === 'object' ? parsed.results : {},
             announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
             auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
             systemControls: parsed.systemControls || prev.systemControls,
@@ -442,12 +572,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setLanguageState(e.newValue === 'ta' ? 'ta' : 'en');
       } else if (e.key === SESSION_KEY) {
         setSession(loadSavedSession());
+      } else if (e.key === PENDING_ATTENDANCE_KEY) {
+        const nextPending = loadPendingAttendance();
+        pendingAttendanceRef.current = nextPending;
+        setPendingAttCount(Object.keys(nextPending).length);
       }
     };
 
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [overlayPendingAttendance]);
 
   useEffect(() => {
     try {
@@ -480,7 +614,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (session?.role !== 'judge' || !session.judgeSlotId) return;
     const matched = state.judges.find((j) => j.id === session.judgeSlotId);
-    if (!matched) return;
+    if (!matched) {
+      if (isFirebaseConfigured && db && judgesLoadedFromServer) {
+        try {
+          localStorage.removeItem(SESSION_KEY);
+          localStorage.removeItem(SESSION_VER_KEY);
+        } catch {
+          // ignore
+        }
+        setSession(null);
+        showToast('Your Judge account has been removed by the Admin.', 'warning');
+      }
+      return;
+    }
     if (matched.active === false) {
       try {
         localStorage.removeItem(SESSION_KEY);
@@ -504,7 +650,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore storage read errors
     }
-  }, [session, showToast, state.judges]);
+  }, [judgesLoadedFromServer, session, showToast, state.judges]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db) return;
@@ -522,8 +668,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       const map = new Map<string, ParticipantRegistration>();
       for (const r of legacyRegsRef.current) map.set(r.id, r);
       for (const r of atomicRegsRef.current) map.set(r.id, r);
-      const list = Array.from(map.values()).sort(
-        (a, b) => (Date.parse(b.createdAtIso) || 0) - (Date.parse(a.createdAtIso) || 0)
+      const list = overlayPendingAttendance(
+        Array.from(map.values()).sort(
+          (a, b) => (Date.parse(b.createdAtIso) || 0) - (Date.parse(a.createdAtIso) || 0)
+        )
       );
       setState((prev) => ({ ...prev, registrations: list }));
     };
@@ -561,10 +709,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubJudges = onSnapshot(
       doc(db, 'platform_config', 'judges'),
       (snap) => {
-        const data = snap.data() as { list?: JudgeProfile[] } | undefined;
-        if (Array.isArray(data?.list) && data.list.length > 0) {
-          setState((prev) => ({ ...prev, judges: data.list! }));
+        if (!snap.metadata.fromCache) {
+          setJudgesLoadedFromServer(true);
         }
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            setState((prev) => ({ ...prev, judges: [] }));
+          }
+          return;
+        }
+        const data = snap.data() as { list?: JudgeProfile[] } | undefined;
+        setState((prev) => ({
+          ...prev,
+          judges: Array.isArray(data?.list) ? data.list : [],
+        }));
       },
       () => undefined
     );
@@ -693,7 +851,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       unsubControls();
       unsubEvaluations();
     };
-  }, []);
+  }, [overlayPendingAttendance]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !db || activeRole !== 'admin') return;
@@ -897,7 +1055,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       appendAudit('auth_login', `google:${role}`, 'Firebase Google Sign-In', undefined, nextSession);
       showToast(`Welcome ${name} (${role})`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Google sign-in failed', 'warning');
+      showToast(getErrorMessage(err, 'Google sign-in failed'), 'warning');
     }
   }, [appendAudit, showToast]);
 
@@ -908,9 +1066,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.removeItem(SESSION_KEY);
       localStorage.removeItem(SESSION_VER_KEY);
+      localStorage.removeItem(ADMIN_TAB_KEY);
     } catch {
       // ignore storage errors
     }
+    setAdminTabState('monitoring');
     setSession(null);
     showToast('Signed out. Any offline drafts remain safely saved on this device.', 'info');
 
@@ -989,11 +1149,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       if (isFirebaseConfigured && db) {
         try {
-          void setDoc(doc(db, 'events', newEvent.id), cleanForFirestore(newEvent)).catch(() =>
-            showToast('Saved locally. Cloud sync failed - check connection.', 'warning')
+          void setDoc(doc(db, 'events', newEvent.id), cleanForFirestore(newEvent)).catch((err) =>
+            showToast(
+              `Saved locally. Cloud sync failed: ${getErrorMessage(err, 'check connection')}`,
+              'warning'
+            )
           );
-        } catch {
-          showToast('Saved locally. Cloud sync failed - check connection.', 'warning');
+        } catch (err) {
+          showToast(
+            `Saved locally. Cloud sync failed: ${getErrorMessage(err, 'check connection')}`,
+            'warning'
+          );
         }
       }
 
@@ -1030,14 +1196,25 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       if (isFirebaseConfigured && db) {
         try {
-          void setDoc(doc(db, 'events', savedEvent.id), cleanForFirestore(savedEvent)).catch(() =>
-            showToast('Saved locally. Cloud sync failed - check connection.', 'warning')
+          void setDoc(doc(db, 'events', savedEvent.id), cleanForFirestore(savedEvent)).catch(
+            (err) =>
+              showToast(
+                `Saved locally. Cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+                'warning'
+              )
           );
-        } catch {
-          showToast('Saved locally. Cloud sync failed - check connection.', 'warning');
+        } catch (err) {
+          showToast(
+            `Saved locally. Cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+            'warning'
+          );
         }
       }
-      appendAudit('event_update', savedEvent.id, `Updated #${savedEvent.eventNumber} ${savedEvent.name}`);
+      appendAudit(
+        'event_update',
+        savedEvent.id,
+        `Updated #${savedEvent.eventNumber} ${savedEvent.name}`
+      );
       showToast(`Saved Event #${savedEvent.eventNumber}`, 'success');
     },
     [activeRole, appendAudit, showToast]
@@ -1069,10 +1246,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         appendAudit('events_seed', 'events', `Synced ${sorted.length} separate event docs`);
         showToast(`Synced all ${sorted.length} events separately to Firestore events/`, 'success');
       } catch (err) {
-        showToast(
-          err instanceof Error ? `Cloud sync failed: ${err.message}` : 'Cloud sync failed.',
-          'warning'
-        );
+        showToast(`Cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in.')}`, 'warning');
       }
     },
     [activeRole, appendAudit, showToast]
@@ -1175,11 +1349,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       if (isFirebaseConfigured && db) {
         try {
-          void setDoc(doc(db, 'registrations', reg.id), cleanForFirestore(reg)).catch(() =>
-            showToast('Saved locally; cloud sync will retry when online.', 'warning')
+          void setDoc(doc(db, 'registrations', reg.id), cleanForFirestore(reg)).catch((err) =>
+            showToast(
+              `Saved locally; cloud sync failed: ${getErrorMessage(err, 'will retry online.')}`,
+              'warning'
+            )
           );
-        } catch {
-          showToast('Saved locally; cloud sync will retry when online.', 'warning');
+        } catch (err) {
+          showToast(
+            `Saved locally; cloud sync failed: ${getErrorMessage(err, 'will retry online.')}`,
+            'warning'
+          );
         }
       }
 
@@ -1215,7 +1395,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         try {
           void setDoc(doc(db, 'registrations', regId), cleanForFirestore(updated), {
             merge: true,
-          }).catch(() => undefined);
+          }).catch((err) =>
+            showToast(
+              `Updated locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
         } catch {
           // ignore
         }
@@ -1230,8 +1415,34 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [activeRole, appendAudit, session, showToast]
   );
 
+  const flushPendingAttendance = useCallback(async (): Promise<number> => {
+    if (!effectiveOnline || !isFirebaseConfigured || !db) return 0;
+    const entries = Object.entries(pendingAttendanceRef.current);
+    if (entries.length === 0) return 0;
+
+    let syncedCount = 0;
+    const nextPending = { ...pendingAttendanceRef.current };
+
+    for (const [regId, patch] of entries) {
+      try {
+        await updateDoc(doc(db, 'registrations', regId), { ...patch });
+        delete nextPending[regId];
+        syncedCount += 1;
+      } catch (err) {
+        if (getErrorCode(err) === 'not-found') {
+          delete nextPending[regId];
+        }
+      }
+    }
+
+    pendingAttendanceRef.current = nextPending;
+    savePendingAttendance(nextPending);
+    setPendingAttCount(Object.keys(nextPending).length);
+    return syncedCount;
+  }, [effectiveOnline]);
+
   const markParticipantAttendance = useCallback(
-    (regId: string, status: AttendanceStatus) => {
+    async (regId: string, status: AttendanceStatus) => {
       if (activeRole !== 'judge' && activeRole !== 'admin') return;
       const existing = stateRef.current.registrations.find((r) => r.id === regId);
       if (!existing) return;
@@ -1244,12 +1455,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const updated: ParticipantRegistration = {
-        ...existing,
+      const patch: PendingAttendancePatch = {
         attendanceStatus: status,
         attendanceMarkedBy: session?.name || session?.email || activeRole,
         attendanceMarkedAtIso: new Date().toISOString(),
       };
+      const updated: ParticipantRegistration = { ...existing, ...patch };
+
+      const nextPending = { ...pendingAttendanceRef.current, [regId]: patch };
+      pendingAttendanceRef.current = nextPending;
+      savePendingAttendance(nextPending);
+      setPendingAttCount(Object.keys(nextPending).length);
 
       atomicRegsRef.current = [updated, ...atomicRegsRef.current.filter((r) => r.id !== regId)];
       setState((prev) => ({
@@ -1257,20 +1473,32 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         registrations: prev.registrations.map((r) => (r.id === regId ? updated : r)),
       }));
 
-      if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(doc(db, 'registrations', regId), cleanForFirestore(updated), {
-            merge: true,
-          }).catch(() => showToast('Attendance saved on device; will retry syncing.', 'warning'));
-        } catch {
-          showToast('Attendance saved on device; will retry syncing.', 'warning');
-        }
+      const displayName = existing.teamName || existing.participantName;
+
+      if (!effectiveOnline || !isFirebaseConfigured || !db) {
+        showToast(`${displayName}: ${status.toUpperCase()} (saved offline; will sync).`, 'warning');
+        return;
       }
 
-      appendAudit('participant_attendance', existing.referenceId, `Marked ${status}`);
-      showToast(`${existing.teamName || existing.participantName}: ${status.toUpperCase()}`, 'success');
+      try {
+        await updateDoc(doc(db, 'registrations', regId), { ...patch });
+        const cleared = { ...pendingAttendanceRef.current };
+        if (cleared[regId]?.attendanceMarkedAtIso === patch.attendanceMarkedAtIso) {
+          delete cleared[regId];
+          pendingAttendanceRef.current = cleared;
+          savePendingAttendance(cleared);
+          setPendingAttCount(Object.keys(cleared).length);
+        }
+        appendAudit('participant_attendance', existing.referenceId, `Marked ${status}`);
+        showToast(`${displayName}: ${status.toUpperCase()}`, 'success');
+      } catch (err) {
+        showToast(
+          `Attendance saved on device only (sync failed: ${getErrorMessage(err, 'check rules/network')}). Will auto-retry.`,
+          'warning'
+        );
+      }
     },
-    [activeRole, appendAudit, session, showToast]
+    [activeRole, appendAudit, effectiveOnline, session, showToast]
   );
 
   const updateJudgeProfile = useCallback(
@@ -1290,15 +1518,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
       setState((prev) => ({ ...prev, judges: nextJudges }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'judges'),
-            cleanForFirestore({ list: nextJudges }),
-            { merge: true }
-          ).catch(() => showToast('Saved locally; Firestore sync failed.', 'warning'));
-        } catch {
-          showToast('Saved locally; Firestore sync failed.', 'warning');
-        }
+        void setDoc(doc(db, 'platform_config', 'judges'), cleanForFirestore({ list: nextJudges }))
+          .then(() => {
+            appendAudit(
+              exists ? 'judge_assign' : 'judge_create',
+              cleanJudge.userId || cleanJudge.id,
+              `Updated ${cleanJudge.name}`
+            );
+            showToast(`Saved ${cleanJudge.name} (${cleanJudge.userId})`, 'success');
+          })
+          .catch((err) =>
+            showToast(
+              `Saved locally; Firestore sync failed: ${getErrorMessage(err, 'check rules/network')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit(
         exists ? 'judge_assign' : 'judge_create',
@@ -1306,6 +1541,43 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         `Updated ${cleanJudge.name}`
       );
       showToast(`Saved ${cleanJudge.name} (${cleanJudge.userId})`, 'success');
+    },
+    [activeRole, appendAudit, showToast]
+  );
+
+  const deleteJudge = useCallback(
+    async (judgeId: JudgeSlotId) => {
+      if (activeRole !== 'admin') return;
+      const current = stateRef.current.judges;
+      const target = current.find((j) => j.id === judgeId);
+      if (!target) return;
+
+      const nextJudges = current.filter((j) => j.id !== judgeId);
+      setState((prev) => ({ ...prev, judges: nextJudges }));
+
+      if (isFirebaseConfigured && db) {
+        try {
+          await setDoc(
+            doc(db, 'platform_config', 'judges'),
+            cleanForFirestore({ list: nextJudges })
+          );
+          appendAudit(
+            'judge_session_revoke',
+            getJudgeUserId(target),
+            `Deleted judge ${target.name}`
+          );
+          showToast(`Deleted judge ${target.name} (${getJudgeUserId(target)}).`, 'success');
+        } catch (err) {
+          showToast(
+            `Removed locally; cloud delete failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+            'warning'
+          );
+        }
+        return;
+      }
+
+      appendAudit('judge_session_revoke', getJudgeUserId(target), `Deleted judge ${target.name}`);
+      showToast(`Deleted judge ${target.name}.`, 'success');
     },
     [activeRole, appendAudit, showToast]
   );
@@ -1324,15 +1596,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       );
       setState((prev) => ({ ...prev, judges: nextJudges }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'judges'),
-            cleanForFirestore({ list: nextJudges }),
-            { merge: true }
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(doc(db, 'platform_config', 'judges'), cleanForFirestore({ list: nextJudges }))
+          .then(() => {
+            appendAudit('judge_session_revoke', judgeId, 'Forced sign-out on all old devices');
+            showToast('All active sessions for this judge will sign out on reconnect.', 'info');
+          })
+          .catch((err) =>
+            showToast(
+              `Revoked locally; cloud sync failed: ${getErrorMessage(err, 'check rules/network')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('judge_session_revoke', judgeId, 'Forced sign-out on all old devices');
       showToast('All active sessions for this judge will sign out on reconnect.', 'info');
@@ -1355,21 +1630,29 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           : j
       );
       setState((prev) => ({ ...prev, judges: nextJudges }));
-      if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'judges'),
-            cleanForFirestore({ list: nextJudges }),
-            { merge: true }
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+      if (isFirebaseConfigured && db && effectiveOnline) {
+        void setDoc(doc(db, 'platform_config', 'judges'), cleanForFirestore({ list: nextJudges }))
+          .then(() => {
+            appendAudit('judge_attendance', `${judgeId}:${eventId}`, `Marked ${status}`);
+            showToast(`Your check-in marked: ${status}`, 'success');
+          })
+          .catch((err) =>
+            showToast(
+              `Check-in saved locally only (sync failed: ${getErrorMessage(err, 'check rules/network')}).`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('judge_attendance', `${judgeId}:${eventId}`, `Marked ${status}`);
-      showToast(`Attendance marked: ${status}`, 'success');
+      showToast(
+        effectiveOnline
+          ? `Your check-in marked: ${status}`
+          : `Check-in saved offline: ${status}`,
+        effectiveOnline ? 'success' : 'warning'
+      );
     },
-    [activeRole, appendAudit, session, showToast]
+    [activeRole, appendAudit, effectiveOnline, session, showToast]
   );
 
   const pushEvaluationToServer = useCallback(
@@ -1391,7 +1674,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         return {
           ...evaluation,
           syncStatus: evaluation.submitted ? 'sync-failed' : 'local-only',
-          syncError: err instanceof Error ? err.message : 'Sync failed; retained safely on device.',
+          syncError: getErrorMessage(err, 'Sync failed; retained safely on device.'),
         };
       }
     },
@@ -1457,11 +1740,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (!blockedByEmergency && effectiveOnline && isFirebaseConfigured && db) {
         nextEval = await pushEvaluationToServer(nextEval);
         await saveEvaluationToIndexedDB(nextEval);
-        if (input.submit) {
-          appendAudit('evaluation_submit', evalId, `Total: ${totalScore}/${maxPossibleScore}`);
-          showToast('Final score submitted & synced to cloud.', 'success');
+
+        if (nextEval.syncStatus === 'server-confirmed') {
+          if (input.submit) {
+            appendAudit('evaluation_submit', evalId, `Total: ${totalScore}/${maxPossibleScore}`);
+            showToast('Final score submitted & synced to cloud.', 'success');
+          } else {
+            showToast('Draft saved & backed up to cloud (safe to switch phones).', 'success');
+          }
         } else {
-          showToast('Draft saved & backed up to cloud (safe to switch phones).', 'success');
+          appendAudit('evaluation_local_save', evalId, nextEval.syncError || 'Cloud sync failed');
+          showToast(
+            `${input.submit ? 'Final score' : 'Draft'} saved on device only (sync failed: ${nextEval.syncError || 'check rules/network'}). Will auto-retry.`,
+            'warning'
+          );
         }
       } else if (input.submit) {
         appendAudit('evaluation_local_save', evalId, 'Saved offline; queued for auto-sync');
@@ -1486,7 +1778,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const syncPendingEvaluations = useCallback(async () => {
     if (syncInFlightRef.current) return;
     if (!effectiveOnline) {
-      showToast('Offline right now. All scores are safely stored on this device.', 'warning');
+      showToast('Offline right now. All scores & attendance are stored on this device.', 'warning');
       return;
     }
     const current = stateRef.current;
@@ -1494,31 +1786,41 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       showToast('Judging sync is paused by Admin Emergency Controls.', 'warning');
       return;
     }
-    const pending = evaluationsRef.current.filter(
+
+    const pendingEvals = evaluationsRef.current.filter(
       (e) =>
         e.syncStatus === 'sync-pending' ||
         e.syncStatus === 'sync-failed' ||
         (e.syncStatus === 'local-only' && !e.serverSyncedAtIso)
     );
-    if (pending.length === 0) return;
+    const hasPendingAtt = Object.keys(pendingAttendanceRef.current).length > 0;
+    if (pendingEvals.length === 0 && !hasPendingAtt) return;
 
     syncInFlightRef.current = true;
     setIsSyncing(true);
     try {
-      const syncedList = await Promise.all(
-        pending.map(async (item) => {
-          const synced = await pushEvaluationToServer(item);
-          await saveEvaluationToIndexedDB(synced);
-          return synced;
-        })
-      );
-      const updatedMap = new Map(syncedList.map((s) => [s.id, s]));
-      setEvaluations((prev) => prev.map((e) => updatedMap.get(e.id) || e));
+      const syncedAttCount = hasPendingAtt ? await flushPendingAttendance() : 0;
 
-      const confirmedCount = syncedList.filter((s) => s.syncStatus === 'server-confirmed').length;
-      if (confirmedCount > 0) {
+      let confirmedEvalCount = 0;
+      if (pendingEvals.length > 0) {
+        const syncedList = await Promise.all(
+          pendingEvals.map(async (item) => {
+            const synced = await pushEvaluationToServer(item);
+            await saveEvaluationToIndexedDB(synced);
+            return synced;
+          })
+        );
+        const updatedMap = new Map(syncedList.map((s) => [s.id, s]));
+        setEvaluations((prev) => prev.map((e) => updatedMap.get(e.id) || e));
+        confirmedEvalCount = syncedList.filter((s) => s.syncStatus === 'server-confirmed').length;
+      }
+
+      if (confirmedEvalCount > 0 || syncedAttCount > 0) {
         retryDelayRef.current = 5000;
-        showToast(`Synced ${confirmedCount} evaluation(s) to cloud.`, 'success');
+        const parts: string[] = [];
+        if (confirmedEvalCount > 0) parts.push(`${confirmedEvalCount} score(s)`);
+        if (syncedAttCount > 0) parts.push(`${syncedAttCount} attendance update(s)`);
+        showToast(`Synced ${parts.join(' and ')} to cloud.`, 'success');
       } else {
         retryDelayRef.current = Math.min(retryDelayRef.current * 2, 30000);
       }
@@ -1526,7 +1828,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       syncInFlightRef.current = false;
       setIsSyncing(false);
     }
-  }, [effectiveOnline, pushEvaluationToServer, showToast]);
+  }, [effectiveOnline, flushPendingAttendance, pushEvaluationToServer, showToast]);
 
   useEffect(() => {
     if (!effectiveOnline || !isFirebaseConfigured || !db) return;
@@ -1536,13 +1838,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const tick = async () => {
       if (cancelled) return;
-      const hasPending = evaluationsRef.current.some(
+      const hasPendingEvals = evaluationsRef.current.some(
         (e) =>
           e.syncStatus === 'sync-pending' ||
           e.syncStatus === 'sync-failed' ||
           (e.syncStatus === 'local-only' && !e.serverSyncedAtIso)
       );
-      if (hasPending) {
+      const hasPendingAtt = Object.keys(pendingAttendanceRef.current).length > 0;
+      if (hasPendingEvals || hasPendingAtt) {
         await syncPendingEvaluations();
       }
       if (!cancelled) {
@@ -1623,27 +1926,46 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (activeRole !== 'admin') return;
       const target = evaluationsRef.current.find((e) => e.id === evaluationId);
       if (!target) return;
-      const reopened: JudgeEvaluation = {
+      const nowIso = new Date().toISOString();
+      let reopened: JudgeEvaluation = {
         ...target,
         locked: false,
         submitted: false,
-        syncStatus:
-          effectiveOnline && isFirebaseConfigured && db ? 'server-confirmed' : 'local-only',
-        localSavedAtIso: new Date().toISOString(),
+        syncStatus: 'local-only',
+        localSavedAtIso: nowIso,
       };
-      await saveEvaluationToIndexedDB(reopened);
-      if (isFirebaseConfigured && db) {
+
+      if (effectiveOnline && isFirebaseConfigured && db) {
         try {
-          void setDoc(doc(db, 'evaluations', evaluationId), cleanForFirestore(reopened), {
+          const synced: JudgeEvaluation = {
+            ...reopened,
+            syncStatus: 'server-confirmed',
+            syncError: undefined,
+            serverSyncedAtIso: nowIso,
+          };
+          await setDoc(doc(db, 'evaluations', evaluationId), cleanForFirestore(synced), {
             merge: true,
-          }).catch(() => undefined);
-        } catch {
-          // ignore
+          });
+          reopened = synced;
+          appendAudit('evaluation_reopen', evaluationId, reason);
+          showToast('Evaluation reopened for judge correction.', 'info');
+        } catch (err) {
+          reopened = {
+            ...reopened,
+            syncStatus: 'sync-failed',
+            syncError: getErrorMessage(err, 'check Admin sign-in'),
+          };
+          showToast(
+            `Cloud reopen failed (${reopened.syncError}). Ensure you are signed in with Google as Admin.`,
+            'warning'
+          );
         }
+      } else {
+        showToast('Evaluation reopened locally; will sync when online.', 'warning');
       }
+
+      await saveEvaluationToIndexedDB(reopened);
       setEvaluations((prev) => prev.map((e) => (e.id === evaluationId ? reopened : e)));
-      appendAudit('evaluation_reopen', evaluationId, reason);
-      showToast('Evaluation reopened for judge correction.', 'info');
     },
     [activeRole, appendAudit, effectiveOnline, showToast]
   );
@@ -1667,15 +1989,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       const nextResults = { ...current.results, [eventId]: record };
       setState((prev) => ({ ...prev, results: nextResults }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'results'),
-            cleanForFirestore({ map: nextResults }),
-            { merge: true }
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(doc(db, 'platform_config', 'results'), cleanForFirestore({ map: nextResults }), {
+          merge: true,
+        })
+          .then(() => {
+            appendAudit('result_approve', eventId, `Approved rankings (${rankings.length} entries)`);
+            showToast(`Results approved for ${event.name}.`, 'success');
+          })
+          .catch((err) =>
+            showToast(
+              `Approved locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('result_approve', eventId, `Approved rankings (${rankings.length} entries)`);
       showToast(`Results approved for ${event.name}.`, 'success');
@@ -1710,15 +2037,23 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => ({ ...prev, results: nextResults }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'results'),
-            cleanForFirestore({ map: nextResults }),
-            { merge: true }
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(doc(db, 'platform_config', 'results'), cleanForFirestore({ map: nextResults }), {
+          merge: true,
+        })
+          .then(() => {
+            appendAudit('result_publish', eventId, publish ? 'Published live' : 'Unpublished');
+            showToast(
+              publish ? 'Results are LIVE on Public & Projector views.' : 'Results unpublished.',
+              'success'
+            );
+          })
+          .catch((err) =>
+            showToast(
+              `Updated locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('result_publish', eventId, publish ? 'Published live' : 'Unpublished');
       showToast(
@@ -1743,15 +2078,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       const nextAnnouncements = [item, ...stateRef.current.announcements];
       setState((prev) => ({ ...prev, announcements: nextAnnouncements }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'announcements'),
-            cleanForFirestore({ list: nextAnnouncements }),
-            { merge: true }
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(
+          doc(db, 'platform_config', 'announcements'),
+          cleanForFirestore({ list: nextAnnouncements }),
+          { merge: true }
+        )
+          .then(() => {
+            appendAudit('announcement_create', item.id, title);
+            showToast('Public announcement posted.', 'success');
+          })
+          .catch((err) =>
+            showToast(
+              `Posted locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('announcement_create', item.id, title);
       showToast('Public announcement posted.', 'success');
@@ -1773,14 +2115,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => ({ ...prev, systemControls: nextControls }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'system_controls'),
-            cleanForFirestore(nextControls)
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(doc(db, 'platform_config', 'system_controls'), cleanForFirestore(nextControls))
+          .then(() => {
+            appendAudit('emergency_function_stop', fn, `${stop ? 'STOPPED' : 'RESUMED'}: ${reason}`);
+            showToast(`Function "${fn}" ${stop ? 'EMERGENCY STOPPED' : 'resumed'}.`, 'warning');
+          })
+          .catch((err) =>
+            showToast(
+              `Updated locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('emergency_function_stop', fn, `${stop ? 'STOPPED' : 'RESUMED'}: ${reason}`);
       showToast(`Function "${fn}" ${stop ? 'EMERGENCY STOPPED' : 'resumed'}.`, 'warning');
@@ -1801,17 +2147,31 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => ({ ...prev, systemControls: nextControls }));
       if (isFirebaseConfigured && db) {
-        try {
-          void setDoc(
-            doc(db, 'platform_config', 'system_controls'),
-            cleanForFirestore(nextControls)
-          ).catch(() => undefined);
-        } catch {
-          // ignore
-        }
+        void setDoc(doc(db, 'platform_config', 'system_controls'), cleanForFirestore(nextControls))
+          .then(() => {
+            appendAudit(
+              'emergency_platform_pause',
+              'global',
+              `${pause ? 'PAUSED' : 'RESUMED'}: ${reason}`
+            );
+            showToast(
+              pause ? 'FULL-PLATFORM PAUSE ACTIVE across all devices.' : 'Platform resumed.',
+              'warning'
+            );
+          })
+          .catch((err) =>
+            showToast(
+              `Updated locally; cloud sync failed: ${getErrorMessage(err, 'check Admin sign-in')}`,
+              'warning'
+            )
+          );
+        return;
       }
       appendAudit('emergency_platform_pause', 'global', `${pause ? 'PAUSED' : 'RESUMED'}: ${reason}`);
-      showToast(pause ? 'FULL-PLATFORM PAUSE ACTIVE across all devices.' : 'Platform resumed.', 'warning');
+      showToast(
+        pause ? 'FULL-PLATFORM PAUSE ACTIVE across all devices.' : 'Platform resumed.',
+        'warning'
+      );
     },
     [activeRole, appendAudit, session, showToast]
   );
@@ -1874,6 +2234,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         reviewRegistration,
         markParticipantAttendance,
         updateJudgeProfile,
+        deleteJudge,
         revokeJudgeSessions,
         markJudgeAttendance,
         saveJudgeEvaluation,

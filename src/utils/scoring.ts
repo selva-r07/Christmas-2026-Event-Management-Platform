@@ -1,8 +1,12 @@
 import type {
+  EventItem,
   EventRecord,
+  EventRound,
   JudgeEvaluation,
+  JudgeScore,
   ParticipantRegistration,
   RankedEntry,
+  Registration,
   ScoringCriterion,
 } from '../types/christmas';
 
@@ -43,12 +47,22 @@ export function computeEventRankings(
     .map((reg) => {
       const regEvals = submittedEvals.filter((e) => e.registrationId === reg.id);
       if (regEvals.length === 0) return null;
-      const sum = regEvals.reduce((acc, e) => acc + e.totalScore, 0);
-      const avg = Math.round((sum / regEvals.length) * 100) / 100;
+
+      const judgeCount = regEvals.length;
+      // If only 1 judge submitted, use their mark directly without computing an average
+      const finalScore =
+        judgeCount === 1
+          ? Math.round(regEvals[0].totalScore * 100) / 100
+          : Math.round(
+              (regEvals.reduce((acc, e) => acc + e.totalScore, 0) / judgeCount) * 100
+            ) / 100;
+
       const maxPossible = regEvals[0].maxPossibleScore;
       const primaryCritId = event.criteria[0]?.id;
       const primaryAvg = primaryCritId
-        ? regEvals.reduce((acc, e) => acc + (e.scores[primaryCritId] ?? 0), 0) / regEvals.length
+        ? judgeCount === 1
+          ? regEvals[0].scores[primaryCritId] ?? 0
+          : regEvals.reduce((acc, e) => acc + (e.scores[primaryCritId] ?? 0), 0) / judgeCount
         : 0;
 
       return {
@@ -58,9 +72,9 @@ export function computeEventRankings(
           reg.participationType === 'team' && reg.teamName
             ? reg.teamName
             : reg.participantName,
-        averageScore: avg,
+        averageScore: finalScore,
         maxPossibleScore: maxPossible,
-        judgeCount: regEvals.length,
+        judgeCount,
         primaryAvg,
       };
     })
@@ -75,7 +89,7 @@ export function computeEventRankings(
   });
 
   const ranked: RankedEntry[] = [];
-  for (let i = 0; i < rawRows.length; i++) {
+  for (let i = 0; i < rawRows.length; i += 1) {
     const curr = rawRows[i];
     const prev = ranked[i - 1];
     const isSameScore = prev && prev.averageScore === curr.averageScore;
@@ -97,15 +111,12 @@ export function computeEventRankings(
   return ranked;
 }
 
-import type { EventItem, EventRound, JudgeScore, Registration } from '../types/christmas';
-
 export function calculateLeaderboard(
   event: EventItem,
   registrations: Registration[],
   scores: JudgeScore[],
   round: EventRound = event.activeRound
 ) {
-  // 1. Filter participants: if Finals on a Prelims event, only include qualified participants
   const eligible = registrations.filter((reg) => {
     if (reg.eventId !== event.id) return false;
     if (event.hasPrelims && round === 'finals') {
@@ -114,15 +125,20 @@ export function calculateLeaderboard(
     return true;
   });
 
-  // 2. Compute dynamic average across ANY number of judges (1, 3, 5, etc.)
   return eligible
     .map((reg) => {
       const regScores = scores.filter(
         (s) => s.eventId === event.id && s.registrationId === reg.id && s.round === round
       );
       const judgeCount = regScores.length;
-      const sum = regScores.reduce((acc, s) => acc + s.totalScore, 0);
-      const averageScore = judgeCount > 0 ? Number((sum / judgeCount).toFixed(2)) : 0;
+      const averageScore =
+        judgeCount === 0
+          ? 0
+          : judgeCount === 1
+          ? Number(regScores[0].totalScore.toFixed(2))
+          : Number(
+              (regScores.reduce((acc, s) => acc + s.totalScore, 0) / judgeCount).toFixed(2)
+            );
 
       return {
         registration: reg,
