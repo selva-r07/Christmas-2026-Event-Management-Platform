@@ -22,13 +22,21 @@ import {
 } from '../utils/bulkEventImport';
 
 function downloadTextFile(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
+  const payload =
+    filename.toLowerCase().endsWith('.csv') && !content.startsWith('\uFEFF')
+      ? `\uFEFF${content}`
+      : content;
+  const blob = new Blob([payload], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export function BulkEventImportCard() {
@@ -109,11 +117,30 @@ export function BulkEventImportCard() {
     e.target.value = '';
   };
 
+  const handleDownloadTemplate = () => {
+    try {
+      downloadTextFile('event_import_template.csv', CSV_TEMPLATE, 'text/csv;charset=utf-8');
+      showToast('Downloaded CSV template.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? `Template download failed: ${err.message}` : 'Template download failed.',
+        'warning'
+      );
+    }
+  };
+
   const handleExportCurrent = () => {
-    const content = buildCurrentExportJson(events, registrations);
-    const stamp = new Date().toISOString().slice(0, 10);
-    downloadTextFile(`events_backup_${stamp}.json`, content, 'application/json');
-    showToast(`Exported ${events.length} event(s) as reusable JSON.`, 'success');
+    try {
+      const content = buildCurrentExportJson(events, registrations);
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadTextFile(`events_backup_${stamp}.json`, content, 'application/json');
+      showToast(`Exported ${events.length} event(s) as reusable JSON.`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? `JSON export failed: ${err.message}` : 'JSON export failed.',
+        'warning'
+      );
+    }
   };
 
   return (
@@ -130,9 +157,7 @@ export function BulkEventImportCard() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() =>
-              downloadTextFile('event_import_template.csv', CSV_TEMPLATE, 'text/csv;charset=utf-8')
-            }
+            onClick={handleDownloadTemplate}
             className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-surface-secondary px-3 py-1.5 text-xs text-silver hover:border-gold/40 hover:text-white"
           >
             <Download className="h-3.5 w-3.5" /> CSV Template
