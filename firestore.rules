@@ -4,28 +4,38 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
+
+    function hasUserDoc() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
     function isAdmin() {
       return isSignedIn() && (
         request.auth.token.email == 'selvarejo118@gmail.com' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        (hasUserDoc() &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
       );
     }
+
     function isJudge() {
-      return isSignedIn() &&
+      return hasUserDoc() &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'judge';
     }
 
     match /users/{userId} {
       allow read: if isSignedIn();
-      allow write: if isAdmin() || request.auth.uid == userId;
+      allow write: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
     }
 
     match /active_sessions/{email} {
-      allow read, write: if true;
+      allow read, write: if isAdmin();
     }
 
     match /platform_config/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      // Judges currently write their own check-in inside platform_config/judges without Firebase Auth
+      allow write: if isAdmin() || docId == 'judges';
     }
 
     match /events/{eventId} {
@@ -35,15 +45,47 @@ service cloud.firestore {
 
     match /registrations/{regId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow create: if request.resource.data.eventId is string
+        && request.resource.data.referenceId is string
+        && request.resource.data.participantName is string;
+      // Judges (no Firebase Auth session) may only update the 3 attendance fields
+      allow update: if isAdmin()
+        || request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['attendanceStatus', 'attendanceMarkedBy', 'attendanceMarkedAtIso']);
+      allow delete: if isAdmin();
+    }
+
+    match /evaluations/{evalId} {
+      allow read: if true;
+      allow create: if request.resource.data.eventId is string
+        && request.resource.data.registrationId is string
+        && request.resource.data.judgeId is string
+        && request.resource.data.totalScore is number;
+      allow update: if isAdmin()
+        || (
+          resource.data.locked != true
+          && request.resource.data.eventId == resource.data.eventId
+          && request.resource.data.registrationId == resource.data.registrationId
+          && request.resource.data.judgeId == resource.data.judgeId
+        )
+        || (
+          resource.data.locked == true
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['syncStatus', 'syncError', 'serverSyncedAtIso'])
+        );
+      allow delete: if isAdmin();
     }
 
     match /scores/{scoreId} {
       allow read: if true;
-      // Both Judges and Admins can submit/override scores; Admin can delete test data
       allow create, update: if isJudge() || isAdmin();
       allow delete: if isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow read, delete: if isAdmin();
+      allow create: if request.resource.data.action is string
+        && request.resource.data.timestampIso is string;
     }
   }
 }
