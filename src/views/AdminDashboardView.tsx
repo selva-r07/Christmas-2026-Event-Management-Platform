@@ -38,6 +38,7 @@ export function AdminDashboardView() {
   const [annMsg, setAnnMsg] = useState('');
   const [downloading, setDownloading] = useState<'winners' | 'participants' | null>(null);
   const [dedupeMode, setDedupeMode] = useState<DedupeMode>('smart');
+  const [excludeWinnersFromParticipants, setExcludeWinnersFromParticipants] = useState(true);
   const [selectedMergePairs, setSelectedMergePairs] = useState<string[]>([]);
   const [showDuplicateReview, setShowDuplicateReview] = useState(false);
 
@@ -69,8 +70,9 @@ export function AdminDashboardView() {
       buildUniqueParticipantsData(events, registrations, results, {
         mode: dedupeMode,
         manualMergePairs: selectedMergePairs,
+        excludeWinners: excludeWinnersFromParticipants,
       }),
-    [events, registrations, results, dedupeMode, selectedMergePairs]
+    [events, registrations, results, dedupeMode, selectedMergePairs, excludeWinnersFromParticipants]
   );
 
   const approvedRegs = registrations.filter((r) => r.status === 'approved').length;
@@ -124,9 +126,12 @@ export function AdminDashboardView() {
       const res = await exportUniqueParticipants(events, registrations, results, {
         mode: dedupeMode,
         manualMergePairs: selectedMergePairs,
+        excludeWinners: excludeWinnersFromParticipants,
       });
       showToast(
-        `Downloaded ${res.uniqueCount} unique participant(s) (${res.removedCount} duplicate(s) removed) as .${res.format.toUpperCase()}.`,
+        excludeWinnersFromParticipants
+          ? `Downloaded ${res.uniqueCount} non-winner participant(s) (${res.excludedWinnerCount} winner(s) excluded, ${res.removedCount} duplicate(s) merged) as .${res.format.toUpperCase()}.`
+          : `Downloaded ${res.uniqueCount} unique participant(s) (${res.removedCount} duplicate(s) merged) as .${res.format.toUpperCase()}.`,
         'success'
       );
     } catch (err) {
@@ -261,10 +266,26 @@ export function AdminDashboardView() {
                 {winnersStats.eventsWithWinners} / {winnersStats.byEvent.length}
               </strong>{' '}
               events have winners (all winners kept) ·{' '}
-              <strong>{uniqueStats.rows.length}</strong> unique participants (
-              <strong>{uniqueStats.removedCount}</strong> duplicate rows removed from{' '}
-              {uniqueStats.totalRawEntries} entries)
+              <strong>{uniqueStats.rows.length}</strong>{' '}
+              {excludeWinnersFromParticipants
+                ? 'non-winning unique participants'
+                : 'unique participants'}{' '}
+              (<strong>{uniqueStats.removedCount}</strong> duplicate rows merged
+              {excludeWinnersFromParticipants && (
+                <>
+                  , <strong>{uniqueStats.excludedWinnerCount}</strong> winners excluded
+                </>
+              )}{' '}
+              from {uniqueStats.totalRawEntries} entries)
             </p>
+            <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-gold-soft/95">
+              <input
+                type="checkbox"
+                checked={excludeWinnersFromParticipants}
+                onChange={(e) => setExcludeWinnersFromParticipants(e.target.checked)}
+              />
+              Exclude winners from Participants download (non-winners only)
+            </label>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <select
@@ -294,6 +315,8 @@ export function AdminDashboardView() {
               <Users className="h-4 w-4" />
               {downloading === 'participants'
                 ? 'Downloading...'
+                : excludeWinnersFromParticipants
+                ? 'Download Participants (No Winners)'
                 : 'Download Unique Participants'}
             </button>
           </div>
@@ -334,7 +357,7 @@ export function AdminDashboardView() {
             {showDuplicateReview && (
               <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
                 <p className="text-[11px] text-silver/80">
-                  Tick only pairs that are the <strong>same person</strong> (leave different kids unchecked). Applies to the Participants download only — never modifies Firestore.
+                  Tick only pairs that are the <strong>same person</strong> (merging a variant spelling with a <strong>Winner</strong> also removes them from the Participants download). Never modifies Firestore.
                 </p>
                 <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
                   {uniqueStats.possibleDuplicates.map((pair) => {
@@ -358,12 +381,22 @@ export function AdminDashboardView() {
                           <div>
                             <div className="font-semibold text-white">
                               {pair.nameA}{' '}
+                              {pair.isWinnerA && (
+                                <span className="mr-1 rounded bg-gold/25 px-1.5 py-0.5 text-[10px] font-bold text-gold-soft">
+                                  Winner
+                                </span>
+                              )}
                               <span className="font-normal text-silver/65">
                                 ({pair.genderA}
                                 {pair.phoneA ? ` · ${pair.phoneA}` : ''})
                               </span>
                               <span className="mx-1.5 text-amber-300">↔</span>
                               {pair.nameB}{' '}
+                              {pair.isWinnerB && (
+                                <span className="mr-1 rounded bg-gold/25 px-1.5 py-0.5 text-[10px] font-bold text-gold-soft">
+                                  Winner
+                                </span>
+                              )}
                               <span className="font-normal text-silver/65">
                                 ({pair.genderB}
                                 {pair.phoneB ? ` · ${pair.phoneB}` : ''})

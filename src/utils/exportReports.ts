@@ -24,6 +24,7 @@ export type DedupeMode = 'smart' | 'name_only';
 export interface UniqueParticipantsOptions {
   mode?: DedupeMode;
   manualMergePairs?: string[];
+  excludeWinners?: boolean;
 }
 
 export interface PossibleDuplicatePair {
@@ -38,6 +39,8 @@ export interface PossibleDuplicatePair {
   phoneB: string;
   eventsA: string;
   eventsB: string;
+  isWinnerA: boolean;
+  isWinnerB: boolean;
   reason: string;
 }
 
@@ -85,6 +88,15 @@ export interface UniqueParticipantRow {
   mergedNames: string;
 }
 
+export interface ExcludedWinnerRow {
+  serialNo: number;
+  participantName: string;
+  gender: string;
+  phone: string;
+  wins: string;
+  eventsParticipated: string;
+}
+
 export interface WinnersExportData {
   byEvent: WinnerByEventRow[];
   prizeList: PrizeListRow[];
@@ -93,8 +105,10 @@ export interface WinnersExportData {
 
 export interface UniqueParticipantsExportData {
   rows: UniqueParticipantRow[];
+  excludedWinners: ExcludedWinnerRow[];
   totalRawEntries: number;
   removedCount: number;
+  excludedWinnerCount: number;
   possibleDuplicates: PossibleDuplicatePair[];
 }
 
@@ -490,8 +504,7 @@ function hasEmailConflict(a: ParticipantBucket, realEmail: string): boolean {
 }
 
 function mergeBuckets(target: ParticipantBucket, source: ParticipantBucket): void {
-  const bestName = pickBetterDisplayName(target.displayName, source.displayName);
-  target.displayName = bestName;
+  target.displayName = pickBetterDisplayName(target.displayName, source.displayName);
   for (const n of source.rawNames) target.rawNames.add(n);
   if (!target.gender && source.gender) target.gender = source.gender;
   else if (target.gender && source.gender && target.gender !== source.gender) {
@@ -656,13 +669,14 @@ export function buildUniqueParticipantsData(
 ): UniqueParticipantsExportData {
   const mode: DedupeMode = options?.mode || 'smart';
   const manualMergePairs = options?.manualMergePairs || [];
+  const excludeWinners = options?.excludeWinners ?? true;
 
   const eventMap = new Map(events.map((e) => [e.id, e]));
   const activeRegs = registrations.filter((r) => r.status !== 'rejected');
 
   const winnersData = buildAllWinnersData(events, registrations, results);
   const winsByRegId = new Map<string, string[]>();
-  const winsByEventName = new Map<string, string[]>();
+  const winsByEventNameNoReg = new Map<string, string[]>();
 
   for (const p of winnersData.prizeList) {
     const label = `${p.place} - ${p.eventName}`;
@@ -670,11 +684,12 @@ export function buildUniqueParticipantsData(
       const list = winsByRegId.get(p.registrationId) || [];
       list.push(label);
       winsByRegId.set(p.registrationId, list);
+    } else {
+      const key = `${p.eventId}::${compactName(p.winnerName)}`;
+      const listByName = winsByEventNameNoReg.get(key) || [];
+      listByName.push(label);
+      winsByEventNameNoReg.set(key, listByName);
     }
-    const key = `${p.eventId}::${compactName(p.winnerName)}`;
-    const listByName = winsByEventName.get(key) || [];
-    listByName.push(label);
-    winsByEventName.set(key, listByName);
   }
 
   const baseBuckets: ParticipantBucket[] = [];
@@ -712,7 +727,6 @@ export function buildUniqueParticipantsData(
         (b) => compactName(b.displayName) === keyCompact && !genderConflicts(b)
       );
     } else {
-      // Pass 1: exact normalized/compact name without phone/email/gender conflict
       bucket = baseBuckets.find(
         (b) =>
           compactName(b.displayName) === keyCompact &&
@@ -721,7 +735,6 @@ export function buildUniqueParticipantsData(
           !hasEmailConflict(b, realEmail)
       );
 
-      // Pass 2: same real phone or email with compatible spelling/initial (protects siblings)
       if (!bucket && (realPhone || realEmail)) {
         bucket = baseBuckets.find((b) => {
           if (genderConflicts(b)) return false;
@@ -760,7 +773,7 @@ export function buildUniqueParticipantsData(
     if (params.reg.referenceId) bucket.refIds.add(params.reg.referenceId);
 
     for (const w of winsByRegId.get(params.reg.id) || []) bucket.wins.add(w);
-    for (const w of winsByEventName.get(`${evId}::${keyCompact}`) || []) bucket.wins.add(w);
+    for (const w of winsByEventNameNoReg.get(`${evId}::${keyCompact}`) || []) bucket.wins.add(w);
   };
 
   for (const reg of activeRegs) {
@@ -815,12 +828,15 @@ export function buildUniqueParticipantsData(
 
   assignStableKeys(baseBuckets);
 
-  // Detect possible duplicates / same-name conflicts before applying user-checked merges
   const possibleDuplicates: PossibleDuplicatePair[] = [];
   for (let i = 0; i < baseBuckets.length; i += 1) {
     for (let j = i + 1; j < baseBuckets.length; j += 1) {
       const a = baseBuckets[i];
       const b = baseBuckets[j];
+      const isWinnerA = a.wins.size > 0;
+      const isWinnerB = b.wins.size > 0;
+      if (excludeWinners && isWinnerA && isWinnerB) continue;
+
       const reason = findDuplicateReason(a, b);
       if (!reason) continue;
       possibleDuplicates.push({
@@ -835,15 +851,24 @@ export function buildUniqueParticipantsData(
         phoneB: Array.from(b.displayPhones).join(', '),
         eventsA: formatBucketEvents(a),
         eventsB: formatBucketEvents(b),
+        isWinnerA,
+        isWinnerB,
         reason,
       });
     }
   }
 
-  const finalBuckets = applyManualMerges(baseBuckets, manualMergePairs);
-  finalBuckets.sort((a, b) =>
+  const mergedBuckets = applyManualMerges(baseBuckets, manualMergePairs);
+  mergedBuckets.sort((a, b) =>
     a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' })
   );
+
+  const removedCount = Math.max(0, totalRawEntries - mergedBuckets.length);
+
+  const winnerBuckets = excludeWinners ? mergedBuckets.filter((b) => b.wins.size > 0) : [];
+  const finalBuckets = excludeWinners
+    ? mergedBuckets.filter((b) => b.wins.size === 0)
+    : mergedBuckets;
 
   const rows: UniqueParticipantRow[] = finalBuckets.map((b, idx) => {
     const sortedEvents = Array.from(b.events.values()).sort((x, y) => x.num - y.num);
@@ -869,10 +894,21 @@ export function buildUniqueParticipantsData(
     };
   });
 
+  const excludedWinners: ExcludedWinnerRow[] = winnerBuckets.map((b, idx) => ({
+    serialNo: idx + 1,
+    participantName: b.displayName,
+    gender: b.gender,
+    phone: Array.from(b.displayPhones).join(', '),
+    wins: Array.from(b.wins).join(' | '),
+    eventsParticipated: formatBucketEvents(b),
+  }));
+
   return {
     rows,
+    excludedWinners,
     totalRawEntries,
-    removedCount: Math.max(0, totalRawEntries - rows.length),
+    removedCount,
+    excludedWinnerCount: excludedWinners.length,
     possibleDuplicates,
   };
 }
@@ -960,34 +996,68 @@ export async function exportUniqueParticipants(
   uniqueCount: number;
   totalEntries: number;
   removedCount: number;
+  excludedWinnerCount: number;
   possibleDuplicatesCount: number;
 }> {
-  const data = buildUniqueParticipantsData(events, registrations, results, options);
+  const excludeWinners = options?.excludeWinners ?? true;
+  const data = buildUniqueParticipantsData(events, registrations, results, {
+    ...options,
+    excludeWinners,
+  });
   const stamp = new Date().toISOString().slice(0, 10);
   const mergedSet = new Set(options?.manualMergePairs || []);
 
-  const format = await saveSheetsWithFallback({
-    baseFilename: `christmas_2026_unique_participants_${stamp}`,
-    sheets: [
-      {
-        name: 'Unique_Participants',
-        headers: [
-          'S.No',
-          'Participant Name',
-          'Gender',
-          'Phone',
-          'Email',
-          'Events Count',
-          'Events Participated (EN)',
-          'Events Participated (Tamil)',
-          'Team Name(s)',
-          'Present Count',
-          'Wins / Places',
-          'Reference IDs',
-          'Duplicate Rows Merged',
-          'Merged Variant Names',
-        ],
-        rows: data.rows.map((r) => [
+  const participantHeaders = excludeWinners
+    ? [
+        'S.No',
+        'Participant Name',
+        'Gender',
+        'Phone',
+        'Email',
+        'Events Count',
+        'Events Participated (EN)',
+        'Events Participated (Tamil)',
+        'Team Name(s)',
+        'Present Count',
+        'Reference IDs',
+        'Duplicate Rows Merged',
+        'Merged Variant Names',
+      ]
+    : [
+        'S.No',
+        'Participant Name',
+        'Gender',
+        'Phone',
+        'Email',
+        'Events Count',
+        'Events Participated (EN)',
+        'Events Participated (Tamil)',
+        'Team Name(s)',
+        'Present Count',
+        'Wins / Places',
+        'Reference IDs',
+        'Duplicate Rows Merged',
+        'Merged Variant Names',
+      ];
+
+  const participantRows = data.rows.map((r) =>
+    excludeWinners
+      ? [
+          r.serialNo,
+          r.participantName,
+          r.gender,
+          r.phone,
+          r.email,
+          r.eventsCount,
+          r.eventsParticipated,
+          r.eventsParticipatedTa,
+          r.teams,
+          r.presentCount,
+          r.referenceIds,
+          r.mergedCount,
+          r.mergedNames,
+        ]
+      : [
           r.serialNo,
           r.participantName,
           r.gender,
@@ -1002,36 +1072,86 @@ export async function exportUniqueParticipants(
           r.referenceIds,
           r.mergedCount,
           r.mergedNames,
-        ]),
-      },
-      {
-        name: 'Possible_Duplicates',
-        headers: [
-          'Name A',
-          'Gender A',
-          'Phone A',
-          'Events A',
-          'Name B',
-          'Gender B',
-          'Phone B',
-          'Events B',
-          'Reason',
-          'Merged?',
-        ],
-        rows: data.possibleDuplicates.map((p) => [
-          p.nameA,
-          p.genderA,
-          p.phoneA,
-          p.eventsA,
-          p.nameB,
-          p.genderB,
-          p.phoneB,
-          p.eventsB,
-          p.reason,
-          mergedSet.has(p.pairId) ? 'Yes' : 'No',
-        ]),
-      },
+        ]
+  );
+
+  const sheets: Array<{ name: string; headers: string[]; rows: Array<Array<unknown>> }> = [
+    {
+      name: 'Unique_Participants',
+      headers: participantHeaders,
+      rows: participantRows,
+    },
+  ];
+
+  if (excludeWinners) {
+    sheets.push({
+      name: 'Excluded_Winners',
+      headers: [
+        'S.No',
+        'Winner Name',
+        'Gender',
+        'Phone',
+        'Prize(s) Won',
+        'Events Participated',
+      ],
+      rows: data.excludedWinners.map((w) => [
+        w.serialNo,
+        w.participantName,
+        w.gender,
+        w.phone,
+        w.wins,
+        w.eventsParticipated,
+      ]),
+    });
+  }
+
+  sheets.push({
+    name: 'Possible_Duplicates',
+    headers: [
+      'Name A',
+      'Gender A',
+      'Phone A',
+      'Events A',
+      'Name B',
+      'Gender B',
+      'Phone B',
+      'Events B',
+      'Reason',
+      'Merged?',
+      'Winner Side',
     ],
+    rows: data.possibleDuplicates.map((p) => {
+      const winnerSide =
+        p.isWinnerA && p.isWinnerB
+          ? 'Both'
+          : p.isWinnerA
+          ? 'A'
+          : p.isWinnerB
+          ? 'B'
+          : 'None';
+      return [
+        p.nameA,
+        p.genderA,
+        p.phoneA,
+        p.eventsA,
+        p.nameB,
+        p.genderB,
+        p.phoneB,
+        p.eventsB,
+        p.reason,
+        mergedSet.has(p.pairId) ? 'Yes' : 'No',
+        winnerSide,
+      ];
+    }),
+  });
+
+  const baseFilename = excludeWinners
+    ? `christmas_2026_participants_no_winners_${stamp}`
+    : `christmas_2026_unique_participants_${stamp}`;
+
+  const format = await saveSheetsWithFallback({
+    baseFilename,
+    sheets,
   });
 
   return {
@@ -1039,6 +1159,7 @@ export async function exportUniqueParticipants(
     uniqueCount: data.rows.length,
     totalEntries: data.totalRawEntries,
     removedCount: data.removedCount,
+    excludedWinnerCount: data.excludedWinnerCount,
     possibleDuplicatesCount: data.possibleDuplicates.length,
   };
 }
