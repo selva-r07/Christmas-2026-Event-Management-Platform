@@ -3,6 +3,8 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CloudOff,
   Download,
   Megaphone,
@@ -15,6 +17,7 @@ import {
   buildUniqueParticipantsData,
   exportAllWinners,
   exportUniqueParticipants,
+  type DedupeMode,
 } from '../utils/exportReports';
 import { clearTestData } from '../utils/resetTestData';
 
@@ -34,6 +37,9 @@ export function AdminDashboardView() {
   const [annTitle, setAnnTitle] = useState('');
   const [annMsg, setAnnMsg] = useState('');
   const [downloading, setDownloading] = useState<'winners' | 'participants' | null>(null);
+  const [dedupeMode, setDedupeMode] = useState<DedupeMode>('smart');
+  const [selectedMergePairs, setSelectedMergePairs] = useState<string[]>([]);
+  const [showDuplicateReview, setShowDuplicateReview] = useState(false);
 
   const [confirmText, setConfirmText] = useState('');
   const [clearing, setClearing] = useState(false);
@@ -59,8 +65,12 @@ export function AdminDashboardView() {
     [events, registrations, results]
   );
   const uniqueStats = useMemo(
-    () => buildUniqueParticipantsData(events, registrations, results),
-    [events, registrations, results]
+    () =>
+      buildUniqueParticipantsData(events, registrations, results, {
+        mode: dedupeMode,
+        manualMergePairs: selectedMergePairs,
+      }),
+    [events, registrations, results, dedupeMode, selectedMergePairs]
   );
 
   const approvedRegs = registrations.filter((r) => r.status === 'approved').length;
@@ -76,6 +86,17 @@ export function AdminDashboardView() {
       e.syncStatus === 'sync-pending' ||
       e.syncStatus === 'sync-failed'
   ).length;
+
+  const toggleMergePair = (pairId: string) => {
+    setSelectedMergePairs((prev) =>
+      prev.includes(pairId) ? prev.filter((id) => id !== pairId) : [...prev, pairId]
+    );
+  };
+
+  const handleDedupeModeChange = (nextMode: DedupeMode) => {
+    setDedupeMode(nextMode);
+    setSelectedMergePairs([]);
+  };
 
   const handleDownloadWinners = async () => {
     if (downloading) return;
@@ -100,9 +121,12 @@ export function AdminDashboardView() {
     if (downloading) return;
     setDownloading('participants');
     try {
-      const res = await exportUniqueParticipants(events, registrations, results);
+      const res = await exportUniqueParticipants(events, registrations, results, {
+        mode: dedupeMode,
+        manualMergePairs: selectedMergePairs,
+      });
       showToast(
-        `Downloaded ${res.uniqueCount} unique participant(s) (from ${res.totalEntries} entries) as .${res.format.toUpperCase()}.`,
+        `Downloaded ${res.uniqueCount} unique participant(s) (${res.removedCount} duplicate(s) removed) as .${res.format.toUpperCase()}.`,
         'success'
       );
     } catch (err) {
@@ -226,38 +250,142 @@ export function AdminDashboardView() {
       </div>
 
       {/* Quick Report Downloads (All Events) */}
-      <div className="festive-card festive-gold-border flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
-        <div>
-          <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
-            <Download className="h-4 w-4" /> Export All Events Reports
-          </h3>
-          <p className="mt-1 text-xs text-silver/80">
-            <strong>{winnersStats.eventsWithWinners} / {winnersStats.byEvent.length}</strong> events have winners (all winners kept) ·{' '}
-            <strong>{uniqueStats.rows.length}</strong> unique participants (deduplicated from {uniqueStats.totalRawEntries} entries)
-          </p>
+      <div className="festive-card festive-gold-border space-y-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 className="flex items-center gap-2 font-display text-base font-bold text-gold">
+              <Download className="h-4 w-4" /> Export All Events Reports
+            </h3>
+            <p className="mt-1 text-xs text-silver/80">
+              <strong>
+                {winnersStats.eventsWithWinners} / {winnersStats.byEvent.length}
+              </strong>{' '}
+              events have winners (all winners kept) ·{' '}
+              <strong>{uniqueStats.rows.length}</strong> unique participants (
+              <strong>{uniqueStats.removedCount}</strong> duplicate rows removed from{' '}
+              {uniqueStats.totalRawEntries} entries)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={dedupeMode}
+              onChange={(e) => handleDedupeModeChange(e.target.value as DedupeMode)}
+              title="Duplicate removal rule (applies to Participants Excel only)"
+              className="rounded-xl border border-emerald-500/35 bg-surface-secondary px-3 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="smart">Smart (Name + Phone/Gender)</option>
+              <option value="name_only">1 Row per Exact Name</option>
+            </select>
+            <button
+              type="button"
+              disabled={downloading !== null || events.length === 0}
+              onClick={() => void handleDownloadWinners()}
+              className="flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-xs font-bold text-[#04100c] shadow transition hover:bg-gold-soft disabled:opacity-50"
+            >
+              <Trophy className="h-4 w-4" />
+              {downloading === 'winners' ? 'Downloading...' : 'Download All Winners'}
+            </button>
+            <button
+              type="button"
+              disabled={downloading !== null || activeRegIds.size === 0}
+              onClick={() => void handleDownloadParticipants()}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow transition hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Users className="h-4 w-4" />
+              {downloading === 'participants'
+                ? 'Downloading...'
+                : 'Download Unique Participants'}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            disabled={downloading !== null || events.length === 0}
-            onClick={() => void handleDownloadWinners()}
-            className="flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-xs font-bold text-[#04100c] shadow transition hover:bg-gold-soft disabled:opacity-50"
-          >
-            <Trophy className="h-4 w-4" />
-            {downloading === 'winners' ? 'Downloading...' : 'Download All Winners'}
-          </button>
-          <button
-            type="button"
-            disabled={downloading !== null || activeRegIds.size === 0}
-            onClick={() => void handleDownloadParticipants()}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow transition hover:bg-emerald-500 disabled:opacity-50"
-          >
-            <Users className="h-4 w-4" />
-            {downloading === 'participants'
-              ? 'Downloading...'
-              : 'Download Unique Participants'}
-          </button>
-        </div>
+
+        {uniqueStats.possibleDuplicates.length > 0 && (
+          <div className="rounded-xl border border-amber-500/35 bg-amber-950/25 p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDuplicateReview((v) => !v)}
+                className="flex items-center gap-2 font-semibold text-amber-200 hover:text-amber-100"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                Review {uniqueStats.possibleDuplicates.length} similar / repeated name pair(s)
+                {selectedMergePairs.length > 0 && (
+                  <span className="rounded bg-emerald-600/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {selectedMergePairs.length} set to merge
+                  </span>
+                )}
+                {showDuplicateReview ? (
+                  <ChevronUp className="h-4 w-4" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" />
+                )}
+              </button>
+              {selectedMergePairs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMergePairs([])}
+                  className="text-[11px] text-silver/80 underline hover:text-white"
+                >
+                  Clear selections
+                </button>
+              )}
+            </div>
+
+            {showDuplicateReview && (
+              <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-3">
+                <p className="text-[11px] text-silver/80">
+                  Tick only pairs that are the <strong>same person</strong> (leave different kids unchecked). Applies to the Participants download only — never modifies Firestore.
+                </p>
+                <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                  {uniqueStats.possibleDuplicates.map((pair) => {
+                    const checked = selectedMergePairs.includes(pair.pairId);
+                    return (
+                      <label
+                        key={pair.pairId}
+                        className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 transition ${
+                          checked
+                            ? 'border-emerald-500/50 bg-emerald-950/45'
+                            : 'border-white/10 bg-surface-secondary/70 hover:border-amber-400/35'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleMergePair(pair.pairId)}
+                            className="mt-0.5"
+                          />
+                          <div>
+                            <div className="font-semibold text-white">
+                              {pair.nameA}{' '}
+                              <span className="font-normal text-silver/65">
+                                ({pair.genderA}
+                                {pair.phoneA ? ` · ${pair.phoneA}` : ''})
+                              </span>
+                              <span className="mx-1.5 text-amber-300">↔</span>
+                              {pair.nameB}{' '}
+                              <span className="font-normal text-silver/65">
+                                ({pair.genderB}
+                                {pair.phoneB ? ` · ${pair.phoneB}` : ''})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-silver/75">
+                              {pair.eventsA} <span className="text-amber-300/80">|</span>{' '}
+                              {pair.eventsB}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-amber-500/35 bg-amber-950/60 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                          {pair.reason}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Judge Check-ins & Progress */}

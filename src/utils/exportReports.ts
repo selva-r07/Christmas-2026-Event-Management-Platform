@@ -19,6 +19,28 @@ type EventWithManual = EventRecord & {
   manualResults?: ManualResultsData;
 };
 
+export type DedupeMode = 'smart' | 'name_only';
+
+export interface UniqueParticipantsOptions {
+  mode?: DedupeMode;
+  manualMergePairs?: string[];
+}
+
+export interface PossibleDuplicatePair {
+  pairId: string;
+  keyA: string;
+  keyB: string;
+  nameA: string;
+  nameB: string;
+  genderA: string;
+  genderB: string;
+  phoneA: string;
+  phoneB: string;
+  eventsA: string;
+  eventsB: string;
+  reason: string;
+}
+
 export interface WinnerByEventRow {
   eventNumber: number;
   eventName: string;
@@ -59,6 +81,8 @@ export interface UniqueParticipantRow {
   presentCount: number;
   wins: string;
   referenceIds: string;
+  mergedCount: number;
+  mergedNames: string;
 }
 
 export interface WinnersExportData {
@@ -70,7 +94,11 @@ export interface WinnersExportData {
 export interface UniqueParticipantsExportData {
   rows: UniqueParticipantRow[];
   totalRawEntries: number;
+  removedCount: number;
+  possibleDuplicates: PossibleDuplicatePair[];
 }
+
+const PAIR_SEPARATOR = '|||';
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -85,12 +113,111 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+function makePairId(keyA: string, keyB: string): string {
+  return keyA < keyB ? `${keyA}${PAIR_SEPARATOR}${keyB}` : `${keyB}${PAIR_SEPARATOR}${keyA}`;
+}
+
 function normalizeName(value?: string): string {
   return (value || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .trim()
     .toLowerCase()
+    .replace(/[.,;:()]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .replace(/[.,]+$/g, '');
+    .trim();
+}
+
+function compactName(value?: string): string {
+  return normalizeName(value).replace(/[^a-z0-9\u0B80-\u0BFF]+/g, '');
+}
+
+function phoneticKey(value: string): string {
+  const cleaned = compactName(value)
+    .replace(/sc/g, 's')
+    .replace(/ph/g, 'f')
+    .replace(/sh/g, 's')
+    .replace(/th/g, 't')
+    .replace(/ch/g, 's')
+    .replace(/ck/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/c/g, 'k')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 's')
+    .replace(/y/g, 'i')
+    .replace(/(.)\1+/g, '$1');
+  if (cleaned.length <= 2) return cleaned;
+  return cleaned[0] + cleaned.slice(1).replace(/[aeiou]/g, '');
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+
+  const prev = new Array<number>(n + 1);
+  const curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= n; j += 1) prev[j] = curr[j];
+  }
+  return prev[n];
+}
+
+function splitNameTokens(value: string): { core: string[]; initials: string[] } {
+  const parts = normalizeName(value).split(' ').filter(Boolean);
+  const core: string[] = [];
+  const initials: string[] = [];
+  for (const part of parts) {
+    if (part.length === 1) initials.push(part);
+    else core.push(part);
+  }
+  core.sort();
+  initials.sort();
+  return { core, initials };
+}
+
+function isMinorSpellingOrInitialMatch(nameA: string, nameB: string): boolean {
+  const ca = compactName(nameA);
+  const cb = compactName(nameB);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+
+  if (ca.length >= 4 && cb.length >= 4) {
+    const dist = levenshtein(ca, cb);
+    const maxLen = Math.max(ca.length, cb.length);
+    if (dist === 1 && maxLen >= 5) return true;
+    if (dist === 2 && maxLen >= 6) return true;
+    const pa = phoneticKey(ca);
+    const pb = phoneticKey(cb);
+    if (pa.length >= 3 && pa === pb) return true;
+  }
+
+  const ta = splitNameTokens(nameA);
+  const tb = splitNameTokens(nameB);
+  if (ta.core.length > 0 && ta.core.join(' ') === tb.core.join(' ')) {
+    if (ta.initials.length === 0 || tb.initials.length === 0) return true;
+    if (ta.initials.some((i) => tb.initials.includes(i))) return true;
+  }
+
+  return false;
+}
+
+function pickBetterDisplayName(a: string, b: string): string {
+  const isMixedCase = (s: string) => s !== s.toLowerCase() && s !== s.toUpperCase();
+  const aMixed = isMixedCase(a);
+  const bMixed = isMixedCase(b);
+  if (aMixed && !bMixed) return a;
+  if (bMixed && !aMixed) return b;
+  if (b.length > a.length) return b;
+  return a;
 }
 
 function getRealPhone(phone?: string): string {
@@ -311,11 +438,225 @@ export function buildAllWinnersData(
   return { byEvent, prizeList, eventsWithWinners };
 }
 
+interface ParticipantBucket {
+  key: string;
+  displayName: string;
+  rawNames: Set<string>;
+  gender: string;
+  realPhones: Set<string>;
+  displayPhones: Set<string>;
+  realEmails: Set<string>;
+  events: Map<string, { num: number; name: string; nameTa: string }>;
+  teams: Set<string>;
+  presentEventIds: Set<string>;
+  wins: Set<string>;
+  refIds: Set<string>;
+  entryCount: number;
+}
+
+function createBucket(displayName: string): ParticipantBucket {
+  return {
+    key: '',
+    displayName,
+    rawNames: new Set([displayName]),
+    gender: '',
+    realPhones: new Set(),
+    displayPhones: new Set(),
+    realEmails: new Set(),
+    events: new Map(),
+    teams: new Set(),
+    presentEventIds: new Set(),
+    wins: new Set(),
+    refIds: new Set(),
+    entryCount: 0,
+  };
+}
+
+function setsOverlap(a: Set<string>, b: Set<string>): boolean {
+  for (const v of a) {
+    if (b.has(v)) return true;
+  }
+  return false;
+}
+
+function hasPhoneConflict(a: ParticipantBucket, realPhone: string): boolean {
+  if (!realPhone || a.realPhones.size === 0) return false;
+  return !a.realPhones.has(realPhone);
+}
+
+function hasEmailConflict(a: ParticipantBucket, realEmail: string): boolean {
+  if (!realEmail || a.realEmails.size === 0) return false;
+  return !a.realEmails.has(realEmail);
+}
+
+function mergeBuckets(target: ParticipantBucket, source: ParticipantBucket): void {
+  const bestName = pickBetterDisplayName(target.displayName, source.displayName);
+  target.displayName = bestName;
+  for (const n of source.rawNames) target.rawNames.add(n);
+  if (!target.gender && source.gender) target.gender = source.gender;
+  else if (target.gender && source.gender && target.gender !== source.gender) {
+    target.gender = `${target.gender} / ${source.gender}`;
+  }
+  for (const p of source.realPhones) target.realPhones.add(p);
+  for (const p of source.displayPhones) target.displayPhones.add(p);
+  for (const e of source.realEmails) target.realEmails.add(e);
+  for (const [evId, evInfo] of source.events.entries()) target.events.set(evId, evInfo);
+  for (const t of source.teams) target.teams.add(t);
+  for (const pId of source.presentEventIds) target.presentEventIds.add(pId);
+  for (const w of source.wins) target.wins.add(w);
+  for (const rId of source.refIds) target.refIds.add(rId);
+  target.entryCount += source.entryCount;
+}
+
+function formatBucketEvents(b: ParticipantBucket): string {
+  return Array.from(b.events.values())
+    .sort((x, y) => x.num - y.num)
+    .map((e) => e.name)
+    .join(', ');
+}
+
+function findDuplicateReason(a: ParticipantBucket, b: ParticipantBucket): string | null {
+  const ca = compactName(a.displayName);
+  const cb = compactName(b.displayName);
+  if (!ca || !cb) return null;
+
+  const genderConflict =
+    Boolean(a.gender) && Boolean(b.gender) && a.gender !== b.gender;
+
+  if (ca === cb) {
+    if (genderConflict) return 'Same name (different gender - check)';
+    if (a.realPhones.size > 0 && b.realPhones.size > 0 && !setsOverlap(a.realPhones, b.realPhones)) {
+      return 'Same name (different phone)';
+    }
+    if (a.realEmails.size > 0 && b.realEmails.size > 0 && !setsOverlap(a.realEmails, b.realEmails)) {
+      return 'Same name (different email)';
+    }
+    return 'Same name';
+  }
+
+  if (genderConflict) return null;
+
+  if (a.realPhones.size > 0 && b.realPhones.size > 0 && setsOverlap(a.realPhones, b.realPhones)) {
+    return 'Same phone (different name - sibling or spelling variant)';
+  }
+  if (a.realEmails.size > 0 && b.realEmails.size > 0 && setsOverlap(a.realEmails, b.realEmails)) {
+    return 'Same email (different name - sibling or spelling variant)';
+  }
+
+  const ta = splitNameTokens(a.displayName);
+  const tb = splitNameTokens(b.displayName);
+  if (ta.core.length > 0 && ta.core.join(' ') === tb.core.join(' ')) {
+    if (
+      ta.initials.length > 0 &&
+      tb.initials.length > 0 &&
+      !ta.initials.some((i) => tb.initials.includes(i))
+    ) {
+      return 'Same name (different initial - check)';
+    }
+    return 'Initial / short-name difference';
+  }
+
+  if (ca.length >= 4 && cb.length >= 4) {
+    const dist = levenshtein(ca, cb);
+    const maxLen = Math.max(ca.length, cb.length);
+    if (dist === 1 && maxLen >= 5) return 'Similar spelling (1-letter difference)';
+    if (dist === 2 && maxLen >= 6) return 'Similar spelling (2-letter difference)';
+    const pa = phoneticKey(ca);
+    const pb = phoneticKey(cb);
+    if (pa.length >= 3 && pa === pb) return 'Similar spelling / pronunciation';
+  }
+
+  return null;
+}
+
+function assignStableKeys(buckets: ParticipantBucket[]): void {
+  const seen = new Map<string, number>();
+  const sorted = [...buckets].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' })
+  );
+  for (const b of sorted) {
+    const phonePart = Array.from(b.realPhones).sort().join(',');
+    const emailPart = Array.from(b.realEmails).sort().join(',');
+    const base = `${compactName(b.displayName)}|${b.gender || 'u'}|${phonePart}|${emailPart}`.replace(
+      /\|\|\|/g,
+      ''
+    );
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    b.key = count === 1 ? base : `${base}#${count}`;
+  }
+}
+
+function applyManualMerges(
+  baseBuckets: ParticipantBucket[],
+  manualMergePairs: string[]
+): ParticipantBucket[] {
+  if (manualMergePairs.length === 0) return baseBuckets;
+
+  const indexByKey = new Map(baseBuckets.map((b, i) => [b.key, i]));
+  const parent = baseBuckets.map((_, i) => i);
+
+  const find = (x: number): number => {
+    let r = x;
+    while (parent[r] !== r) r = parent[r];
+    let cur = x;
+    while (parent[cur] !== r) {
+      const next = parent[cur];
+      parent[cur] = r;
+      cur = next;
+    }
+    return r;
+  };
+
+  for (const pairId of manualMergePairs) {
+    const [keyA, keyB] = pairId.split(PAIR_SEPARATOR);
+    if (!keyA || !keyB) continue;
+    const idxA = indexByKey.get(keyA);
+    const idxB = indexByKey.get(keyB);
+    if (idxA === undefined || idxB === undefined) continue;
+    const rootA = find(idxA);
+    const rootB = find(idxB);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  }
+
+  const groups = new Map<number, ParticipantBucket>();
+  for (let i = 0; i < baseBuckets.length; i += 1) {
+    const root = find(i);
+    const src = baseBuckets[i];
+    const cloned = createBucket(src.displayName);
+    cloned.key = src.key;
+    cloned.rawNames = new Set(src.rawNames);
+    cloned.gender = src.gender;
+    cloned.realPhones = new Set(src.realPhones);
+    cloned.displayPhones = new Set(src.displayPhones);
+    cloned.realEmails = new Set(src.realEmails);
+    cloned.events = new Map(src.events);
+    cloned.teams = new Set(src.teams);
+    cloned.presentEventIds = new Set(src.presentEventIds);
+    cloned.wins = new Set(src.wins);
+    cloned.refIds = new Set(src.refIds);
+    cloned.entryCount = src.entryCount;
+
+    const existing = groups.get(root);
+    if (!existing) {
+      groups.set(root, cloned);
+    } else {
+      mergeBuckets(existing, cloned);
+    }
+  }
+
+  return Array.from(groups.values());
+}
+
 export function buildUniqueParticipantsData(
   events: EventRecord[],
   registrations: ParticipantRegistration[],
-  results: Record<string, EventResultRecord>
+  results: Record<string, EventResultRecord>,
+  options?: UniqueParticipantsOptions
 ): UniqueParticipantsExportData {
+  const mode: DedupeMode = options?.mode || 'smart';
+  const manualMergePairs = options?.manualMergePairs || [];
+
   const eventMap = new Map(events.map((e) => [e.id, e]));
   const activeRegs = registrations.filter((r) => r.status !== 'rejected');
 
@@ -330,26 +671,13 @@ export function buildUniqueParticipantsData(
       list.push(label);
       winsByRegId.set(p.registrationId, list);
     }
-    const key = `${p.eventId}::${normalizeName(p.winnerName)}`;
+    const key = `${p.eventId}::${compactName(p.winnerName)}`;
     const listByName = winsByEventName.get(key) || [];
     listByName.push(label);
     winsByEventName.set(key, listByName);
   }
 
-  interface Bucket {
-    displayName: string;
-    gender: string;
-    realPhone: string;
-    displayPhone: string;
-    realEmail: string;
-    events: Map<string, { num: number; name: string; nameTa: string }>;
-    teams: Set<string>;
-    presentEventIds: Set<string>;
-    wins: Set<string>;
-    refIds: Set<string>;
-  }
-
-  const bucketsByName = new Map<string, Bucket[]>();
+  const baseBuckets: ParticipantBucket[] = [];
   let totalRawEntries = 0;
 
   const upsertPerson = (params: {
@@ -361,51 +689,65 @@ export function buildUniqueParticipantsData(
     reg: ParticipantRegistration;
     ev?: EventRecord;
   }) => {
-    const displayName = params.name.trim();
-    const nameKey = normalizeName(displayName);
-    if (!nameKey) return;
+    const displayName = params.name.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const keyCompact = compactName(displayName);
+    if (!keyCompact) return;
 
     totalRawEntries += 1;
     const realPhone = getRealPhone(params.phone);
     const realEmail = getRealEmail(params.email);
-    const candidates = bucketsByName.get(nameKey) || [];
 
-    let bucket = candidates.find((b) => {
-      if (realPhone && b.realPhone && realPhone !== b.realPhone) return false;
-      if (realEmail && b.realEmail && realEmail !== b.realEmail) return false;
-      return true;
-    });
+    let resolvedGender = '';
+    const g = (params.gender || '').toLowerCase();
+    if (g === 'male' || params.ev?.genderCategory === 'boys') resolvedGender = 'Male';
+    else if (g === 'female' || params.ev?.genderCategory === 'girls') resolvedGender = 'Female';
+
+    const genderConflicts = (b: ParticipantBucket) =>
+      Boolean(resolvedGender) && Boolean(b.gender) && resolvedGender !== b.gender;
+
+    let bucket: ParticipantBucket | undefined;
+
+    if (mode === 'name_only') {
+      bucket = baseBuckets.find(
+        (b) => compactName(b.displayName) === keyCompact && !genderConflicts(b)
+      );
+    } else {
+      // Pass 1: exact normalized/compact name without phone/email/gender conflict
+      bucket = baseBuckets.find(
+        (b) =>
+          compactName(b.displayName) === keyCompact &&
+          !genderConflicts(b) &&
+          !hasPhoneConflict(b, realPhone) &&
+          !hasEmailConflict(b, realEmail)
+      );
+
+      // Pass 2: same real phone or email with compatible spelling/initial (protects siblings)
+      if (!bucket && (realPhone || realEmail)) {
+        bucket = baseBuckets.find((b) => {
+          if (genderConflicts(b)) return false;
+          const samePhone = Boolean(realPhone && b.realPhones.has(realPhone));
+          const sameEmail = Boolean(realEmail && b.realEmails.has(realEmail));
+          if (!samePhone && !sameEmail) return false;
+          return isMinorSpellingOrInitialMatch(b.displayName, displayName);
+        });
+      }
+    }
 
     if (!bucket) {
-      bucket = {
-        displayName,
-        gender: '',
-        realPhone: '',
-        displayPhone: '',
-        realEmail: '',
-        events: new Map(),
-        teams: new Set(),
-        presentEventIds: new Set(),
-        wins: new Set(),
-        refIds: new Set(),
-      };
-      candidates.push(bucket);
-      bucketsByName.set(nameKey, candidates);
+      bucket = createBucket(displayName);
+      baseBuckets.push(bucket);
+    } else {
+      bucket.displayName = pickBetterDisplayName(bucket.displayName, displayName);
+      bucket.rawNames.add(displayName);
     }
 
-    if (!bucket.realPhone && realPhone) {
-      bucket.realPhone = realPhone;
-      bucket.displayPhone = params.phone.trim();
-    } else if (!bucket.displayPhone && realPhone) {
-      bucket.displayPhone = params.phone.trim();
+    bucket.entryCount += 1;
+    if (realPhone) {
+      bucket.realPhones.add(realPhone);
+      bucket.displayPhones.add(params.phone.trim());
     }
-    if (!bucket.realEmail && realEmail) bucket.realEmail = realEmail;
-
-    if (!bucket.gender) {
-      const g = (params.gender || '').toLowerCase();
-      if (g === 'male' || params.ev?.genderCategory === 'boys') bucket.gender = 'Male';
-      else if (g === 'female' || params.ev?.genderCategory === 'girls') bucket.gender = 'Female';
-    }
+    if (realEmail) bucket.realEmails.add(realEmail);
+    if (!bucket.gender && resolvedGender) bucket.gender = resolvedGender;
 
     const evId = params.reg.eventId;
     const evNum = params.ev?.eventNumber ?? params.reg.eventNumber ?? 999;
@@ -418,7 +760,7 @@ export function buildUniqueParticipantsData(
     if (params.reg.referenceId) bucket.refIds.add(params.reg.referenceId);
 
     for (const w of winsByRegId.get(params.reg.id) || []) bucket.wins.add(w);
-    for (const w of winsByEventName.get(`${evId}::${nameKey}`) || []) bucket.wins.add(w);
+    for (const w of winsByEventName.get(`${evId}::${keyCompact}`) || []) bucket.wins.add(w);
   };
 
   for (const reg of activeRegs) {
@@ -431,7 +773,7 @@ export function buildUniqueParticipantsData(
       const seenMemberNames = new Set<string>();
       for (const m of reg.teamMembers) {
         if (!m?.name?.trim()) continue;
-        seenMemberNames.add(normalizeName(m.name));
+        seenMemberNames.add(compactName(m.name));
         upsertPerson({
           name: m.name,
           phone: m.phone || '',
@@ -445,8 +787,8 @@ export function buildUniqueParticipantsData(
       const leadName = (reg.participantName || '').trim();
       if (
         leadName &&
-        normalizeName(leadName) !== normalizeName(reg.teamName) &&
-        !seenMemberNames.has(normalizeName(leadName))
+        compactName(leadName) !== compactName(reg.teamName) &&
+        !seenMemberNames.has(compactName(leadName))
       ) {
         upsertPerson({
           name: leadName,
@@ -471,20 +813,47 @@ export function buildUniqueParticipantsData(
     }
   }
 
-  const allBuckets: Bucket[] = [];
-  for (const list of bucketsByName.values()) {
-    allBuckets.push(...list);
-  }
-  allBuckets.sort((a, b) => a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' }));
+  assignStableKeys(baseBuckets);
 
-  const rows: UniqueParticipantRow[] = allBuckets.map((b, idx) => {
+  // Detect possible duplicates / same-name conflicts before applying user-checked merges
+  const possibleDuplicates: PossibleDuplicatePair[] = [];
+  for (let i = 0; i < baseBuckets.length; i += 1) {
+    for (let j = i + 1; j < baseBuckets.length; j += 1) {
+      const a = baseBuckets[i];
+      const b = baseBuckets[j];
+      const reason = findDuplicateReason(a, b);
+      if (!reason) continue;
+      possibleDuplicates.push({
+        pairId: makePairId(a.key, b.key),
+        keyA: a.key,
+        keyB: b.key,
+        nameA: a.displayName,
+        nameB: b.displayName,
+        genderA: a.gender || 'Open',
+        genderB: b.gender || 'Open',
+        phoneA: Array.from(a.displayPhones).join(', '),
+        phoneB: Array.from(b.displayPhones).join(', '),
+        eventsA: formatBucketEvents(a),
+        eventsB: formatBucketEvents(b),
+        reason,
+      });
+    }
+  }
+
+  const finalBuckets = applyManualMerges(baseBuckets, manualMergePairs);
+  finalBuckets.sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' })
+  );
+
+  const rows: UniqueParticipantRow[] = finalBuckets.map((b, idx) => {
     const sortedEvents = Array.from(b.events.values()).sort((x, y) => x.num - y.num);
+    const altNames = Array.from(b.rawNames).filter((n) => n !== b.displayName);
     return {
       serialNo: idx + 1,
       participantName: b.displayName,
       gender: b.gender,
-      phone: b.displayPhone,
-      email: b.realEmail,
+      phone: Array.from(b.displayPhones).join(', '),
+      email: Array.from(b.realEmails).join(', '),
       eventsCount: sortedEvents.length,
       eventsParticipated: sortedEvents.map((e) => e.name).join(', '),
       eventsParticipatedTa: sortedEvents
@@ -495,10 +864,17 @@ export function buildUniqueParticipantsData(
       presentCount: b.presentEventIds.size,
       wins: Array.from(b.wins).join(' | '),
       referenceIds: Array.from(b.refIds).join(', '),
+      mergedCount: Math.max(0, b.entryCount - 1),
+      mergedNames: altNames.join(', '),
     };
   });
 
-  return { rows, totalRawEntries };
+  return {
+    rows,
+    totalRawEntries,
+    removedCount: Math.max(0, totalRawEntries - rows.length),
+    possibleDuplicates,
+  };
 }
 
 export async function exportAllWinners(
@@ -577,10 +953,18 @@ export async function exportAllWinners(
 export async function exportUniqueParticipants(
   events: EventRecord[],
   registrations: ParticipantRegistration[],
-  results: Record<string, EventResultRecord>
-): Promise<{ format: 'xlsx' | 'csv'; uniqueCount: number; totalEntries: number }> {
-  const data = buildUniqueParticipantsData(events, registrations, results);
+  results: Record<string, EventResultRecord>,
+  options?: UniqueParticipantsOptions
+): Promise<{
+  format: 'xlsx' | 'csv';
+  uniqueCount: number;
+  totalEntries: number;
+  removedCount: number;
+  possibleDuplicatesCount: number;
+}> {
+  const data = buildUniqueParticipantsData(events, registrations, results, options);
   const stamp = new Date().toISOString().slice(0, 10);
+  const mergedSet = new Set(options?.manualMergePairs || []);
 
   const format = await saveSheetsWithFallback({
     baseFilename: `christmas_2026_unique_participants_${stamp}`,
@@ -600,6 +984,8 @@ export async function exportUniqueParticipants(
           'Present Count',
           'Wins / Places',
           'Reference IDs',
+          'Duplicate Rows Merged',
+          'Merged Variant Names',
         ],
         rows: data.rows.map((r) => [
           r.serialNo,
@@ -614,6 +1000,35 @@ export async function exportUniqueParticipants(
           r.presentCount,
           r.wins,
           r.referenceIds,
+          r.mergedCount,
+          r.mergedNames,
+        ]),
+      },
+      {
+        name: 'Possible_Duplicates',
+        headers: [
+          'Name A',
+          'Gender A',
+          'Phone A',
+          'Events A',
+          'Name B',
+          'Gender B',
+          'Phone B',
+          'Events B',
+          'Reason',
+          'Merged?',
+        ],
+        rows: data.possibleDuplicates.map((p) => [
+          p.nameA,
+          p.genderA,
+          p.phoneA,
+          p.eventsA,
+          p.nameB,
+          p.genderB,
+          p.phoneB,
+          p.eventsB,
+          p.reason,
+          mergedSet.has(p.pairId) ? 'Yes' : 'No',
         ]),
       },
     ],
@@ -623,5 +1038,7 @@ export async function exportUniqueParticipants(
     format,
     uniqueCount: data.rows.length,
     totalEntries: data.totalRawEntries,
+    removedCount: data.removedCount,
+    possibleDuplicatesCount: data.possibleDuplicates.length,
   };
 }
