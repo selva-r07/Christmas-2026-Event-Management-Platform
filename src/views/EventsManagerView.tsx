@@ -13,8 +13,10 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  Upload,
   X,
 } from 'lucide-react';
+import { BulkEventImportCard } from '../components/BulkEventImportCard';
 import { usePlatform } from '../context/PlatformContext';
 import type {
   EventLifecycleStatus,
@@ -550,6 +552,7 @@ export function EventsManagerView() {
   const [loadingPoster, setLoadingPoster] = useState(false);
 
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const [newName, setNewName] = useState('');
   const [newNameTa, setNewNameTa] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -713,11 +716,28 @@ export function EventsManagerView() {
 
             <button
               type="button"
-              onClick={() => setShowAddForm((v) => !v)}
+              onClick={() => {
+                const next = !showAddForm;
+                setShowAddForm(next);
+                if (next) setShowBulkImport(false);
+              }}
               className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 py-2.5 text-xs font-bold text-white shadow transition hover:brightness-110"
             >
               {showAddForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               {showAddForm ? 'Cancel' : 'Add Event'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showBulkImport;
+                setShowBulkImport(next);
+                if (next) setShowAddForm(false);
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/15 px-4 py-2.5 text-xs font-bold text-gold-soft transition hover:bg-gold/25"
+            >
+              {showBulkImport ? <X className="h-4 w-4" /> : <Upload className="h-4 w-4" />}
+              {showBulkImport ? 'Close Import' : 'Bulk Import (JSON / CSV)'}
             </button>
 
             <button
@@ -895,6 +915,12 @@ export function EventsManagerView() {
             </button>
           </div>
         </form>
+      )}
+
+      {showBulkImport && (
+        <div className="festive-fade-up">
+          <BulkEventImportCard />
+        </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
